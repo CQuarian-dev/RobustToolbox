@@ -440,6 +440,8 @@ namespace Robust.Shared.GameObjects
 
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
+            UnshareEventIndices(eventTable); // LuaM
+            UnshareLinks(eventTable); // LuaM
             var compSubs = _eventSubs[compType.Value];
 
             foreach (var evType in compSubs.Keys)
@@ -461,7 +463,7 @@ namespace Robust.Shared.GameObjects
 
                 // Set it up
                 entry.Component = compType;
-                entry.ComponentInstance = component;
+                eventTable.Instances[entryIdx] = component; // LuaM
                 entry.Next = exists ? indices.Start : -1;
 
                 // Assign new list entry to EventIndices dictionary.
@@ -484,7 +486,151 @@ namespace Robust.Shared.GameObjects
 
             table.Free = oldArray.Length;
             table.ComponentLists = newArray;
+            Array.Resize(ref table.Instances, newSize); // LuaM
+            table.SharedLinks = false; // LuaM
         }
+
+        // LuaM-start
+        internal void TrimEventTable(EntityUid euid)
+        {
+            if (!_entEventTables.TryGetValue(euid, out var table))
+                return;
+
+            if (!table.SharedIndices)
+            {
+                table.EventIndices.TrimExcess();
+                if (_sharedEventIndices.TryGetValue(table.EventIndices, out var shared))
+                    table.EventIndices = shared;
+                else
+                    _sharedEventIndices.Add(table.EventIndices);
+
+                table.SharedIndices = true;
+            }
+
+            var capacity = table.ComponentLists.Length;
+            var freeCount = 0;
+            var minFree = capacity;
+            for (var i = table.Free; i >= 0; i = table.ComponentLists[i].Next)
+            {
+                freeCount++;
+                if (i < minFree)
+                    minFree = i;
+            }
+
+            var used = capacity - freeCount;
+            if (used == 0 || minFree < used)
+                return;
+
+            if (freeCount > 0)
+            {
+                var trimmed = new EventTableListEntry[used];
+                Array.Copy(table.ComponentLists, trimmed, used);
+                table.ComponentLists = trimmed;
+                Array.Resize(ref table.Instances, used);
+                table.Free = -1;
+            }
+
+            if (table.SharedLinks)
+                return;
+
+            if (_sharedLinks.TryGetValue(table.ComponentLists, out var sharedLinks))
+                table.ComponentLists = sharedLinks;
+            else
+                _sharedLinks.Add(table.ComponentLists);
+
+            table.SharedLinks = true;
+        }
+
+        private static void UnshareLinks(EventTable table)
+        {
+            if (!table.SharedLinks)
+                return;
+
+            table.ComponentLists = (EventTableListEntry[]) table.ComponentLists.Clone();
+            table.SharedLinks = false;
+        }
+
+        private readonly HashSet<EventTableListEntry[]> _sharedLinks = new(LinksComparer.Instance);
+
+        private sealed class LinksComparer : IEqualityComparer<EventTableListEntry[]>
+        {
+            public static readonly LinksComparer Instance = new();
+
+            public bool Equals(EventTableListEntry[]? x, EventTableListEntry[]? y)
+            {
+                if (ReferenceEquals(x, y))
+                    return true;
+
+                if (x == null || y == null || x.Length != y.Length)
+                    return false;
+
+                for (var i = 0; i < x.Length; i++)
+                {
+                    if (x[i].Next != y[i].Next || x[i].Component != y[i].Component)
+                        return false;
+                }
+
+                return true;
+            }
+
+            public int GetHashCode(EventTableListEntry[] obj)
+            {
+                var hash = new HashCode();
+                hash.Add(obj.Length);
+                foreach (var entry in obj)
+                {
+                    hash.Add(entry.Next);
+                    hash.Add(entry.Component.Value);
+                }
+
+                return hash.ToHashCode();
+            }
+        }
+
+        private static void UnshareEventIndices(EventTable table)
+        {
+            if (!table.SharedIndices)
+                return;
+
+            table.EventIndices = new Dictionary<Type, (int Start, int Count)>(table.EventIndices);
+            table.SharedIndices = false;
+        }
+
+        private readonly HashSet<Dictionary<Type, (int Start, int Count)>> _sharedEventIndices = new(EventIndicesComparer.Instance);
+
+        private sealed class EventIndicesComparer : IEqualityComparer<Dictionary<Type, (int Start, int Count)>>
+        {
+            public static readonly EventIndicesComparer Instance = new();
+
+            public bool Equals(Dictionary<Type, (int Start, int Count)>? x, Dictionary<Type, (int Start, int Count)>? y)
+            {
+                if (ReferenceEquals(x, y))
+                    return true;
+
+                if (x == null || y == null || x.Count != y.Count)
+                    return false;
+
+                foreach (var (key, value) in x)
+                {
+                    if (!y.TryGetValue(key, out var other) || other != value)
+                        return false;
+                }
+
+                return true;
+            }
+
+            public int GetHashCode(Dictionary<Type, (int Start, int Count)> obj)
+            {
+                var hash = obj.Count;
+                foreach (var (key, value) in obj)
+                {
+                    hash += HashCode.Combine(key, value.Start, value.Count);
+                }
+
+                return hash;
+            }
+        }
+        // LuaM-end
 
         private static void InitEventTableFreeList(Span<EventTableListEntry> entries, int end, int start)
         {
@@ -502,6 +648,8 @@ namespace Robust.Shared.GameObjects
         {
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
+            UnshareEventIndices(eventTable); // LuaM
+            UnshareLinks(eventTable); // LuaM
             var compSubs = _eventSubs[compType.Value];
 
             foreach (var evType in compSubs.Keys)
@@ -540,7 +688,7 @@ namespace Robust.Shared.GameObjects
                 }
 
                 // Push entry back onto free list.
-                entry.ComponentInstance = null!;
+                eventTable.Instances[entryIdx] = null; // LuaM
                 entry.Next = eventTable.Free;
                 eventTable.Free = entryIdx;
             }
@@ -565,7 +713,7 @@ namespace Robust.Shared.GameObjects
             if (indices.Count == 1)
             {
                 ref var entry = ref eventTable.ComponentLists[indices.Start];
-                var comp = entry.ComponentInstance;
+                var comp = eventTable.Instances[indices.Start]!; // LuaM
                 var compIdx = entry.Component;
                 var compSubs = _eventSubs[compIdx.Value];
 
@@ -614,7 +762,7 @@ namespace Robust.Shared.GameObjects
                     // If we haven't degenned then just use the indexed component.
                     if (!fallback && eventTable.Version == version)
                     {
-                        comp = eventTable.ComponentLists[entry].ComponentInstance;
+                        comp = eventTable.Instances[entry]!; // LuaM
                     }
                     // Debug mode do NOT change components during eventbus, however still need it work in release (even if slow).
                     else
@@ -662,7 +810,7 @@ namespace Robust.Shared.GameObjects
                 var entryIdx = idx;
                 ref var entry = ref eventTable.ComponentLists[idx];
                 idx = entry.Next;
-                var comp = entry.ComponentInstance;
+                var comp = eventTable.Instances[entryIdx]!; // LuaM
                 var compIdx = entry.Component;
                 var compSubs = _eventSubs[compIdx.Value];
                 var reg = compSubs[eventType];
@@ -678,7 +826,7 @@ namespace Robust.Shared.GameObjects
                         }
                         else
                         {
-                            dispatchComp = eventTable.ComponentLists[entryIdx].ComponentInstance;
+                            dispatchComp = eventTable.Instances[entryIdx]!; // LuaM
                         }
 
                         if (dispatchComp.Deleted)
@@ -707,6 +855,8 @@ namespace Robust.Shared.GameObjects
             _subscriptionLock = false;
             _eventDataUnfrozen.Clear();
             _entEventTables.Clear();
+            _sharedEventIndices.Clear(); // LuaM
+            _sharedLinks.Clear(); // LuaM
             _inverseEventSubscriptions.Clear();
             _compEventSubs = default!;
             _eventSubs = default!;
@@ -757,13 +907,16 @@ namespace Robust.Shared.GameObjects
             // Free contains the first free linked list node, or -1 if there is none.
             // Free nodes form their own linked list.
             // ComponentList is the actual region of memory containing linked list nodes.
-            public readonly Dictionary<Type, (int Start, int Count)> EventIndices = new();
+            public Dictionary<Type, (int Start, int Count)> EventIndices = new(); // LuaM
+            public bool SharedIndices; // LuaM
             public int Free;
             public int Version;
 #if DEBUG
             public int DirectedDispatchDepth;
 #endif
             public EventTableListEntry[] ComponentLists = new EventTableListEntry[InitialListSize];
+            public IComponent?[] Instances = new IComponent?[InitialListSize]; // LuaM
+            public bool SharedLinks; // LuaM
 
             public EventTable()
             {
@@ -776,7 +929,6 @@ namespace Robust.Shared.GameObjects
         {
             public int Next;
             public CompIdx Component;
-            public IComponent ComponentInstance;
         }
 
         /// <summary>

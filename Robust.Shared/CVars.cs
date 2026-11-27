@@ -280,6 +280,38 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> NetPvsAsync =
             CVarDef.Create("net.pvs_async", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        // DS14-start
+        public static readonly CVarDef<float> NetPvsDetailRange =
+            CVarDef.Create("net.pvs_detail_range", 0f, CVar.ARCHIVE | CVar.SERVERONLY);
+        // DS14-end
+
+        /// <summary>
+        /// Seconds an entity may stay out of a client's view before the server tells that client to delete its copy.
+        /// The entity is sent in full if it comes back into view. 0 disables eviction.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsEvictSeconds =
+            CVarDef.Create("net.pvs_evict_seconds", 300f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Seconds between sweeps of one client's held entities for eviction. See <see cref="NetPvsEvictSeconds"/>.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsEvictInterval =
+            CVarDef.Create("net.pvs_evict_interval", 1f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Entity slots one sweep scans per client before stopping; the next sweep carries on where it left off. Keeps
+        /// a sweep cheap at 600k entities: 16k slots a second covers the table in about 40 s, well inside the
+        /// eviction age. A full-table scan per sweep cost 24 ms/s at 100 players.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsEvictScan =
+            CVarDef.Create("net.pvs_evict_scan", 16384, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Most entities one sweep evicts from a client, so the client never deletes a large batch in one frame.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsEvictBudget =
+            CVarDef.Create("net.pvs_evict_budget", 1000, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /// <summary>
         /// View size to take for PVS calculations, as the size of the sides of a square centered on the view points of
         /// clients. See also <see cref="NetPvsPriorityRange"/>.

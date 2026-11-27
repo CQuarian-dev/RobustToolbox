@@ -22,7 +22,6 @@ public abstract partial class SharedUserInterfaceSystem : EntitySystem
     [Dependency] private IDynamicTypeFactory _factory = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private INetManager _netManager = default!;
-    [Dependency] private IParallelManager _parallel = default!;
     [Dependency] private IReflectionManager _reflection = default!;
     [Dependency] protected ISharedPlayerManager Player = default!;
     [Dependency] private SharedTransformSystem _transforms = default!;
@@ -1193,7 +1192,12 @@ public abstract partial class SharedUserInterfaceSystem : EntitySystem
             }
         }
 
-        _parallel.ProcessNow(_rangeJob, _rangeJob.ActorRanges.Count);
+        // LuaM-start
+        for (var i = 0; i < _rangeJob.ActorRanges.Count; i++)
+        {
+            _rangeJob.Execute(i);
+        }
+        // LuaM-end
 
         foreach (var data in _rangeJob.ActorRanges)
         {

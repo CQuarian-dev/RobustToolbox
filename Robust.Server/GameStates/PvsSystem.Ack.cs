@@ -30,7 +30,10 @@ internal sealed partial class PvsSystem
             return;
 
         sessionData.LastReceivedAck = ackedTick;
-        PendingAcks.Add(session);
+        lock (PendingAcks)
+        {
+            PendingAcks.Add(session);
+        }
     }
 
     /// <summary>
@@ -39,18 +42,21 @@ internal sealed partial class PvsSystem
     /// <param name="histogram"></param>
     private WaitHandle? ProcessQueuedAcks()
     {
-        if (PendingAcks.Count == 0)
-            return null;
-
-        _toAck.Clear();
-
-        foreach (var session in PendingAcks)
+        lock (PendingAcks)
         {
-            if (session.Status != SessionStatus.Disconnected)
-                _toAck.Add(GetOrNewPvsSession(session));
-        }
+            if (PendingAcks.Count == 0)
+                return null;
 
-        PendingAcks.Clear();
+            _toAck.Clear();
+
+            foreach (var session in PendingAcks)
+            {
+                if (session.Status != SessionStatus.Disconnected)
+                    _toAck.Add(GetOrNewPvsSession(session));
+            }
+
+            PendingAcks.Clear();
+        }
 
         if (!_async)
         {
@@ -129,7 +135,11 @@ internal sealed partial class PvsSystem
         foreach (ref var intPtr in CollectionsMarshal.AsSpan(ackedEnts))
         {
             ref var data = ref session.DataMemory.GetRef(intPtr.Index);
-            DebugTools.AssertNotEqual(data.LastSeen, GameTick.Zero);
+
+            // Evicted since this state was sent: the client is deleting it, so there is nothing to ack.
+            if (data.LastSeen == GameTick.Zero)
+                continue;
+
             DebugTools.Assert(data.LastSeen >= ackedTick); // LastSent may equal ackedTick if the packet was sent reliably.
             data.EntityLastAcked = ackedTick;
         }

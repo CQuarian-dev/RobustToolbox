@@ -421,6 +421,9 @@ namespace Robust.Shared.Network
                 });
             }
 
+            if (tcs.Task.IsCompleted) // LuaM
+                return tcs.Task; // LuaM
+
             _awaitingStatusChange.Add(connection, (reg, tcs));
             return tcs.Task;
         }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent; // LuaM
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -16,6 +17,25 @@ internal sealed partial class PvsSystem
 
     private readonly HashSet<EntityUid> _forceOverrideSet = new();
     private readonly HashSet<EntityUid> _globalOverrideSet = new();
+    private readonly HashSet<EntityUid> _globalOverrideExpandedSet = new(); // LuaM
+    private readonly ConcurrentQueue<EntityUid> _staleOverrides = new(); // LuaM
+    private readonly HashSet<EntityUid> _staleOverrideSet = new(); // LuaM
+
+    // LuaM-start
+    private void FlushStaleOverrides()
+    {
+        while (_staleOverrides.TryDequeue(out var uid))
+        {
+            if (_staleOverrideSet.Add(uid) && !Exists(uid))
+            {
+                Log.Error($"Removed non-existent entity {uid} from PVS overrides");
+                _pvsOverride.RemoveStale(uid);
+            }
+        }
+
+        _staleOverrideSet.Clear();
+    }
+    // LuaM-end
 
     private void AddAllOverrides(PvsSession session)
     {
@@ -109,8 +129,7 @@ internal sealed partial class PvsSystem
     {
         if (!_xformQuery.TryGetComponent(uid, out var xform))
         {
-            // Can happen if systems add deleted entities to PVS move event.
-            Log.Error($"Attempted to add non-existent entity {uid} to PVS override for session {session.Session}");
+            _staleOverrides.Enqueue(uid); // LuaM
             return false;
         }
 
@@ -169,15 +188,28 @@ internal sealed partial class PvsSystem
         _forceOverrideSet.Clear();
         foreach (var uid in _pvsOverride.ForceSend)
         {
+            if (!_xformQuery.HasComponent(uid)) // LuaM
+            {
+                _staleOverrides.Enqueue(uid); // LuaM
+                continue; // LuaM
+            }
+
             CacheOverrideParents(uid, _cachedForceOverride, _forceOverrideSet, out _);
         }
 
         _cachedGlobalOverride.Clear();
         _globalOverrideSet.Clear();
+        _globalOverrideExpandedSet.Clear(); // LuaM
         foreach (var uid in _pvsOverride.GlobalOverride)
         {
+            if (!_xformQuery.HasComponent(uid)) // LuaM
+            {
+                _staleOverrides.Enqueue(uid); // LuaM
+                continue; // LuaM
+            }
+
             CacheOverrideParents(uid, _cachedGlobalOverride, _globalOverrideSet, out var xform);
-            CacheOverrideChildren(xform, _cachedGlobalOverride, _globalOverrideSet);
+            CacheOverrideChildren(uid, xform, _cachedGlobalOverride, _globalOverrideSet, _globalOverrideExpandedSet); // LuaM
         }
     }
 
@@ -188,6 +220,9 @@ internal sealed partial class PvsSystem
         out TransformComponent xform)
     {
         xform = _xformQuery.GetComponent(uid);
+
+        if (set.Contains(uid)) // LuaM
+            return true; // LuaM
 
         if (xform.ParentUid != EntityUid.Invalid && !CacheOverrideParents(xform.ParentUid, list, set, out _))
             return false;
@@ -206,8 +241,11 @@ internal sealed partial class PvsSystem
         return true;
     }
 
-    private void CacheOverrideChildren(TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set)
+    private void CacheOverrideChildren(EntityUid uid, TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set, HashSet<EntityUid> expandedSet) // LuaM
     {
+        if (!expandedSet.Add(uid)) // LuaM
+            return; // LuaM
+
         foreach (var child in xform._children)
         {
             if (!_xformQuery.TryGetComponent(child, out var childXform))
@@ -219,7 +257,7 @@ internal sealed partial class PvsSystem
             if (set.Add(child))
                 list.Add(new(child, _metaQuery.GetComponent(child)));
 
-            CacheOverrideChildren(childXform, list, set);
+            CacheOverrideChildren(child, childXform, list, set, expandedSet); // LuaM
         }
     }
 }
