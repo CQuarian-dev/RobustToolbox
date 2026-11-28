@@ -20,6 +20,7 @@ internal sealed partial class EntityStorageTrimTest
                 f.RegisterClass<TrimBComponent>();
                 f.RegisterClass<TrimCComponent>();
                 f.RegisterClass<TrimDComponent>();
+                f.RegisterClass<TrimMarkerComponent>(); // LuaM
             })
             .RegisterEntitySystems(f => f.LoadExtraSystemType<TrimTestSystem>())
             .RegisterPrototypes(p => p.LoadString(Prototypes))
@@ -42,6 +43,18 @@ internal sealed partial class EntityStorageTrimTest
 
         var first = entMan.Spawn("TrimTestDummy", new MapCoordinates(0, 0, map));
         var second = entMan.Spawn("TrimTestDummy", new MapCoordinates(0, 0, map));
+        // LuaM-start
+        var table = ((EntityEventBus) entMan.EventBus)._entEventTables[first];
+        var indices = table.EventIndices;
+        var links = table.ComponentLists;
+        Assert.That(table.SharedIndices && table.SharedLinks, Is.True);
+        entMan.AddComponent<TrimMarkerComponent>(first);
+        Assert.That(table.EventIndices, Is.SameAs(indices));
+        Assert.That(table.ComponentLists, Is.SameAs(links));
+        entMan.RemoveComponent<TrimMarkerComponent>(first);
+        Assert.That(table.EventIndices, Is.SameAs(indices));
+        Assert.That(table.ComponentLists, Is.SameAs(links));
+        // LuaM-end
         entMan.AddComponent<TrimDComponent>(first);
         entMan.RemoveComponent<TrimAComponent>(second);
         Assert.That(Raise(entMan, first), Is.EqualTo(TrimTestSystem.A | TrimTestSystem.B | TrimTestSystem.C | TrimTestSystem.D));
@@ -87,6 +100,7 @@ internal sealed partial class EntityStorageTrimTest
     private sealed partial class TrimAComponent : Component;
     private sealed partial class TrimBComponent : Component;
     private sealed partial class TrimCComponent : Component;
+    private sealed partial class TrimMarkerComponent : Component; // LuaM
     private sealed partial class TrimDComponent : Component;
 
     [Reflect(false)]

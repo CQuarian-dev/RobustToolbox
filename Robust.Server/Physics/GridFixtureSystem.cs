@@ -256,9 +256,28 @@ namespace Robust.Server.Physics
             }
 
             _isSplitting = true;
+            // LuaM-start
+            try
+            {
+                SplitDisconnectedGrids(uid, dirtyNodes, grid, splitComp);
+            }
+            finally
+            {
+                _splitGrids.Clear();
+                _splitGridSizes.Clear();
+                _splitFrontier.Clear();
+                _isSplitting = false;
+            }
+
+            Log.Debug($"Stopped split check for {ToPrettyString(uid)}");
+            SendNodeDebug(uid);
+        }
+
+        private void SplitDisconnectedGrids(EntityUid uid, HashSet<ChunkSplitNode> dirtyNodes,
+            MapGridComponent grid, GridSplitNodeComponent splitComp)
+        {
+            // LuaM-end
             Log.Debug($"Started split check for {ToPrettyString(uid)}");
-            _splitFrontier.Clear();
-            _splitGrids.Clear();
 
             while (dirtyNodes.Count > 0)
             {
@@ -421,12 +440,18 @@ namespace Robust.Server.Physics
                         splitComp.Nodes[node.Group.Chunk.Indices].Nodes.Remove(node);
                     }
 
-                    var eevee = new PostGridSplitEvent(oldGridUid, newGridUid);
-                    RaiseLocalEvent(uid, ref eevee, true);
-
-                    // Set tiles on old grid
-                    _maps.SetTiles(oldGridUid, oldGrid, oldTileData);
-                    GenerateSplitNodes(newGridUid, newGrid);
+                    // LuaM-start
+                    try
+                    {
+                        var postSplit = new PostGridSplitEvent(oldGridUid, newGridUid);
+                        RaiseLocalEvent(uid, ref postSplit, true);
+                    }
+                    finally
+                    {
+                        _maps.SetTiles(oldGridUid, oldGrid, oldTileData);
+                        GenerateSplitNodes(newGridUid, newGrid);
+                    }
+                    // LuaM-end
                     SendNodeDebug(newGridUid);
                 }
 
@@ -450,12 +475,6 @@ namespace Robust.Server.Physics
 
                 Log.Debug($"Split {grids.Count} grids in {sw.Elapsed}");
             }
-
-            _splitGrids.Clear();
-            _splitFrontier.Clear();
-            Log.Debug($"Stopped split check for {ToPrettyString(uid)}");
-            _isSplitting = false;
-            SendNodeDebug(oldGridUid);
         }
 
         private void GenerateSplitNodes(EntityUid gridUid, MapGridComponent grid)

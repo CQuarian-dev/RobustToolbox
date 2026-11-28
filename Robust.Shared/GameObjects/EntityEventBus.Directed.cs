@@ -440,9 +440,12 @@ namespace Robust.Shared.GameObjects
 
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
+            var compSubs = _eventSubs[compType.Value];
+            if (compSubs.Count == 0) // LuaM
+                return; // LuaM
+
             UnshareEventIndices(eventTable); // LuaM
             UnshareLinks(eventTable); // LuaM
-            var compSubs = _eventSubs[compType.Value];
 
             foreach (var evType in compSubs.Keys)
             {
@@ -648,9 +651,12 @@ namespace Robust.Shared.GameObjects
         {
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
+            var compSubs = _eventSubs[compType.Value];
+            if (compSubs.Count == 0) // LuaM
+                return; // LuaM
+
             UnshareEventIndices(eventTable); // LuaM
             UnshareLinks(eventTable); // LuaM
-            var compSubs = _eventSubs[compType.Value];
 
             foreach (var evType in compSubs.Keys)
             {
