@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO; // LuaM
 using System.Linq;
 using Robust.Server.Console;
 using Robust.Server.Player;
@@ -136,18 +137,28 @@ public sealed partial class NetworkResourceManager : SharedNetworkResourceManage
         return true;
     }
 
+    // LuaM-start
     private async void SendToPlayer(INetChannel channel, List<(ResPath Relative, byte[] Data)> files, int ack = 0)
     {
-        await using var stream = TransferManager.StartTransfer(channel,
-            new TransferStartInfo
-            {
-                MessageKey = TransferKeyNetworkDownload
-            });
+        // -- игрок с упавшим сокетом передачи остаётся на сервере, а исключение из async void никто не поймает
+        try
+        {
+            await using var stream = TransferManager.StartTransfer(channel,
+                new TransferStartInfo
+                {
+                    MessageKey = TransferKeyNetworkDownload
+                });
 
-        var ackBytes = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(ackBytes, ack);
-        await stream.WriteAsync(ackBytes);
+            var ackBytes = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(ackBytes, ack);
+            await stream.WriteAsync(ackBytes);
 
-        await WriteFileStream(stream, files);
+            await WriteFileStream(stream, files);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or ObjectDisposedException)
+        {
+            Sawmill.Warning($"Could not send uploaded files to {channel}: {e.Message}");
+        }
     }
+    // LuaM-end
 }

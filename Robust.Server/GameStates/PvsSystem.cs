@@ -234,6 +234,10 @@ internal sealed partial class PvsSystem : EntitySystem
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         CacheSessionData(players);
 
+        // Lupine: the last leave job has finished; take out what clients held under the roots it evicted.
+        if (CullingEnabled)
+            EvictRootDescendants();
+
         // Get visible chunks, and update any dirty chunks.
         BeforeSerializeStates();
 
@@ -488,6 +492,7 @@ internal sealed partial class PvsSystem : EntitySystem
         // Eviction sweeps read every session data slot, so the job clearing freed slots must be done first. Already
         // waited for in ProcessDisconnections; kept so a caller that skips that still can't race the job.
         WaitDeletionTask();
+        UpdateEvictTicks(); // LuaM
 
         _rangeLimitedRoots.Clear();
         foreach (var uid in _pvsOverride.RangeLimited)

@@ -104,5 +104,55 @@ public sealed class PvsEvictionTest : RobustIntegrationTest
 
         Assert.That(fullStates, Is.EqualTo(initialFullStates), "client requested a full state");
     }
+
+    // LuaM-start
+    [Test]
+    public async Task PendingEvictionDoesNotDeleteAfterCullingIsTurnedOff()
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+
+        var sEntMan = server.ResolveDependency<IEntityManager>();
+        var confMan = server.ResolveDependency<IConfigurationManager>();
+        var sPlayerMan = server.ResolveDependency<ISharedPlayerManager>();
+        var xforms = sEntMan.System<SharedTransformSystem>();
+        var cEntMan = client.ResolveDependency<IEntityManager>();
+
+        var tickRate = server.Timing.TickRate;
+        server.Post(() =>
+        {
+            confMan.SetCVar(CVars.NetPVS, true);
+            confMan.SetCVar(CVars.NetPvsEvictSeconds, 10f / tickRate);
+            confMan.SetCVar(CVars.NetPvsEvictInterval, 1f / tickRate);
+        });
+
+        await RunTicksSync(server, client, 10);
+
+        EntityUid map = default;
+        EntityUid player = default;
+        NetEntity entity = default;
+        await server.WaitPost(() =>
+        {
+            map = server.System<SharedMapSystem>().CreateMap();
+            player = sEntMan.SpawnEntity(null, new EntityCoordinates(map, default));
+            entity = sEntMan.GetNetEntity(sEntMan.SpawnEntity(null, new EntityCoordinates(map, default)));
+
+            var session = sPlayerMan.Sessions.First();
+            server.PlayerMan.SetAttachedEntity(session, player);
+            sPlayerMan.JoinGame(session);
+        });
+
+        await RunTicksSync(server, client, 10);
+        await server.WaitPost(() => xforms.SetCoordinates(player, new EntityCoordinates(map, new Vector2(100, 100))));
+        await RunTicksSync(server, client, 5);
+
+        // -- клиент не подтверждает состояния, эвикция висит неподтверждённой
+        await server.WaitRunTicks(30);
+        await server.WaitPost(() => confMan.SetCVar(CVars.NetPVS, false));
+        await RunTicksSync(server, client, 20);
+
+        Assert.That(cEntMan.TryGetEntity(entity, out _), Is.True, "client lost the entity after culling was turned off");
+    }
+    // LuaM-end
 #endif
 }

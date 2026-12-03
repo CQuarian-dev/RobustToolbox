@@ -85,6 +85,12 @@ internal sealed partial class PvsSystem
             RecursivelyAddOverride(session, uid, fromTick, addChildren: false, mask);
         }
 
+        // LuaM-start
+        // -- detail меряется от камеры, а она бывает далеко от тела: носимое игроком шлём всегда
+        if (_detailDistance >= 0f && session.Session.AttachedEntity is { } attached)
+            RecursivelyAddOverride(session, attached, fromTick, addChildren: true, session.VisMask);
+        // LuaM-end
+
         if (!_pvsOverride.SessionForceSend.TryGetValue(session.Session, out var sessionForce))
             return;
 

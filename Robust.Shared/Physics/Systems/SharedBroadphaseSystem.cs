@@ -28,6 +28,7 @@ namespace Robust.Shared.Physics.Systems
         private EntityQuery<BroadphaseComponent> _broadphaseQuery;
         private EntityQuery<FixturesComponent> _fixturesQuery;
         private readonly List<EntityUid> _bodilessGrids = new();
+        private readonly HashSet<EntityUid> _reportedBodilessGrids = new(); // LuaM
         private EntityQuery<MapGridComponent> _gridQuery;
         private EntityQuery<PhysicsComponent> _physicsQuery;
         private EntityQuery<TransformComponent> _xformQuery;
@@ -168,7 +169,9 @@ namespace Robust.Shared.Physics.Systems
             foreach (var uid in _bodilessGrids)
             {
                 movedGrids.Remove(uid);
-                Log.Error($"Moved grid {ToPrettyString(uid)} has no physics body or fixtures; skipping its contacts.");
+
+                if (_reportedBodilessGrids.Add(uid)) // LuaM
+                    Log.Error($"Moved grid {ToPrettyString(uid)} has no physics body or fixtures; skipping its contacts.");
             }
 
             _bodilessGrids.Clear();
@@ -619,8 +622,9 @@ namespace Robust.Shared.Physics.Systems
             if (!_map.TryGetMap(mapId, out var map))
                 return;
 
+            // Use the same copy as the grids, as that is what gets written back to the caller's state.
             if (_broadphaseQuery.TryGetComponent(map.Value, out var mapBroadphase))
-                callback((map.Value, mapBroadphase), ref state);
+                callback((map.Value, mapBroadphase), ref internalState.state);
 
             _map.FindGridsIntersecting(map.Value,
                 aabb,

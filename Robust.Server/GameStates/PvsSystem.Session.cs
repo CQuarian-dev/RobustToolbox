@@ -48,7 +48,14 @@ internal sealed partial class PvsSystem
             GetEntityStates(session);
         }
         else
+        {
+            // LuaM-start
+            // -- без отсечения ничего не эвиктится, а отложенное удаление стёрло бы то, что шлёт это состояние
+            session.Evicted.Clear();
+            session.EvictedRoots.Clear();
+            // LuaM-end
             GetAllEntityStates(session);
+        }
 
         _playerManager.GetPlayerStates(session.FromTick, session.PlayerStates);
         BuildDeletions(session);

@@ -66,4 +66,48 @@ public sealed class PvsDetailRangeTest : RobustIntegrationTest
 
         await client.WaitAssertion(() => Assert.That(cEntMan.TryGetEntity(detail, out _), Is.True));
     }
+
+    // LuaM-start
+    [Test]
+    public async Task CarriedDetailEntitiesStayWhenEyeIsFar()
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+
+        var sEntMan = server.ResolveDependency<IEntityManager>();
+        var cEntMan = client.ResolveDependency<IEntityManager>();
+        var playerMan = server.ResolveDependency<ISharedPlayerManager>();
+        var confMan = server.ResolveDependency<IConfigurationManager>();
+
+        server.Post(() =>
+        {
+            confMan.SetCVar(CVars.NetPVS, true);
+            confMan.SetCVar(CVars.NetPvsDetailRange, 4f);
+            confMan.SetCVar(CVars.NetMaxUpdateRange, 100f);
+        });
+        await RunTicksSync(server, client, 10);
+
+        NetEntity carried = default;
+        await server.WaitPost(() =>
+        {
+            var map = server.System<SharedMapSystem>().CreateMap();
+            var player = sEntMan.SpawnEntity(null, new EntityCoordinates(map, Vector2.Zero));
+            var eye = sEntMan.EnsureComponent<EyeComponent>(player);
+            server.System<SharedEyeSystem>().SetOffset(player, new Vector2(40f, 0f), eye);
+
+            var carriedUid = sEntMan.SpawnEntity(null, MapCoordinates.Nullspace);
+            server.System<MetaDataSystem>().SetFlag(carriedUid, MetaDataFlags.PvsDetail, true);
+            server.System<SharedTransformSystem>().SetCoordinates(carriedUid, new EntityCoordinates(player, Vector2.Zero));
+            carried = sEntMan.GetNetEntity(carriedUid);
+
+            var session = playerMan.Sessions.First();
+            server.PlayerMan.SetAttachedEntity(session, player);
+            playerMan.JoinGame(session);
+        });
+
+        await RunTicksSync(server, client, 20);
+
+        await client.WaitAssertion(() => Assert.That(cEntMan.TryGetEntity(carried, out _), Is.True));
+    }
+    // LuaM-end
 }
