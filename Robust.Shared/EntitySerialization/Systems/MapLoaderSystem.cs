@@ -29,6 +29,7 @@ public sealed partial class MapLoaderSystem : EntitySystem
     [Dependency] private SharedTransformSystem _xform = default!;
     [Dependency] private IDependencyCollection _dependency = default!;
 
+    [Dependency] private Profiling.ProfManager _loadProfiler = default!; // LuaM
     private Stopwatch _stopwatch = new();
 
     private EntityQuery<MapComponent> _mapQuery;
