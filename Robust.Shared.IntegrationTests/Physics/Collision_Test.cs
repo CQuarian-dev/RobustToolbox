@@ -38,6 +38,71 @@ namespace Robust.UnitTesting.Shared.Physics;
 [TestFixture]
 internal sealed class Collision_Test
 {
+    // LuaM-start
+    [Test]
+    public void LoneIslandReturnsScratchLists()
+    {
+        var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
+        var entities = sim.Resolve<IEntityManager>();
+        var physics = entities.System<SharedPhysicsSystem>();
+        var fixtures = entities.System<FixtureSystem>();
+        var map = sim.CreateMap();
+        var a = Spawn(0);
+        var b = Spawn(4);
+
+        // Seed the aggregate and the temporary island with distinguishable lists.
+        var bodies = CheckPool<Entity<PhysicsComponent, TransformComponent>>("_islandBodyPool");
+        var contacts = CheckPool<Robust.Shared.Physics.Dynamics.Contacts.Contact>("_islandContactPool");
+        var joints = CheckPool<(Robust.Shared.Physics.Dynamics.Joints.Joint, Robust.Shared.Physics.Dynamics.Joints.Joint)>("_islandJointPool");
+        physics.Step(0.01f, false);
+        bodies();
+        contacts();
+        joints();
+
+        var xform = entities.System<SharedTransformSystem>();
+        xform.SetLocalPosition(b, new Vector2(0.9f, 0));
+        physics.Update(0.01f);
+        Assert.That(a.Comp.ContactCount, Is.Positive);
+        xform.SetLocalPosition(b, new Vector2(4, 0));
+        physics.Update(0.01f);
+        Assert.That(a.Comp.ContactCount, Is.Zero);
+        Assert.That(a.Comp.IslandIndex, Is.Empty);
+        Assert.That(b.Comp.IslandIndex, Is.Empty);
+
+        Entity<PhysicsComponent> Spawn(float x)
+        {
+            var uid = entities.SpawnEntity(null, new MapCoordinates(new Vector2(x, 0), map.MapId));
+            var body = entities.AddComponent<PhysicsComponent>(uid);
+            physics.SetBodyType(uid, BodyType.Dynamic, body: body);
+            fixtures.CreateFixture(uid, "circle", new Fixture(new PhysShapeCircle(0.5f), 1, 1, true), body: body);
+            physics.WakeBody(uid, body: body);
+            return (uid, body);
+        }
+
+        Action CheckPool<T>(string name)
+        {
+            var field = typeof(SharedPhysicsSystem).GetField(name,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var pool = (Microsoft.Extensions.ObjectPool.ObjectPool<List<T>>)field.GetValue(physics)!;
+            var first = pool.Get();
+            var second = pool.Get();
+            pool.Return(first);
+            pool.Return(second);
+            return () =>
+            {
+                var one = pool.Get();
+                var two = pool.Get();
+                Assert.That(one, Is.Empty);
+                Assert.That(two, Is.Empty);
+                Assert.That(ReferenceEquals(one, first) && ReferenceEquals(two, second)
+                    || ReferenceEquals(one, second) && ReferenceEquals(two, first), Is.True, name);
+                pool.Return(one);
+                pool.Return(two);
+            };
+        }
+    }
+    // LuaM-end
+
     [Test]
     public void TestHardCollidable()
     {

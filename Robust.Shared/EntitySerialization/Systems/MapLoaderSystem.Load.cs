@@ -89,8 +89,14 @@ public sealed partial class MapLoaderSystem
     {
         result = null;
 
-        if (!TryReadFile(reader, out var data))
-            return false;
+        // LuaM-start
+        MappingDataNode? data;
+        using (_loadProfiler.Group("Map load: read"))
+        {
+            if (!TryReadFile(reader, out data))
+                return false;
+        }
+        // LuaM-end
 
         return TryLoadGeneric(data, source, out result, options);
     }
@@ -168,7 +174,8 @@ public sealed partial class MapLoaderSystem
 
         try
         {
-            deserializer.CreateEntities();
+            using (_loadProfiler.Group("Map load: create")) // LuaM
+                deserializer.CreateEntities();
         }
         catch (Exception e)
         {
@@ -199,7 +206,8 @@ public sealed partial class MapLoaderSystem
 
         try
         {
-            deserializer.StartEntities();
+            using (_loadProfiler.Group("Map load: start")) // LuaM
+                deserializer.StartEntities();
         }
         catch (Exception e)
         {
@@ -209,7 +217,8 @@ public sealed partial class MapLoaderSystem
         }
 
         if (opts.MergeMap is {} map)
-            MapInitalizeMerged(merged, map);
+            using (_loadProfiler.Group("Map load: merged MapInit")) // LuaM
+                MapInitalizeMerged(merged, map);
 
         result = deserializer.Result;
         Log.Debug($"Loaded map in {_stopwatch.Elapsed}");
