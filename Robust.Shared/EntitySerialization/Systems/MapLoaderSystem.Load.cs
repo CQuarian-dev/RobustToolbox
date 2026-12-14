@@ -119,13 +119,68 @@ public sealed partial class MapLoaderSystem
         [NotNullWhen(true)] out LoadResult? result,
         MapLoadOptions? options = null)
     {
+        // LuaM-start
         result = null;
+        return TryPrepare(data, source, options, out var opts, out var deserializer)
+               && TryFinishLoad(deserializer, source, opts, out result);
+    }
 
+    /// <summary>Single-use grid data. No entities or map IDs exist until completion on the main thread.</summary>
+    public sealed class PreparedGrid
+    {
+        internal EntityDeserializer? Reader;
+        internal readonly string Source;
+
+        internal PreparedGrid(EntityDeserializer reader, string source)
+        {
+            Reader = reader;
+            Source = source;
+        }
+    }
+
+    public bool TryPrepareGrid(MappingDataNode data, string source, [NotNullWhen(true)] out PreparedGrid? grid)
+    {
+        grid = null;
+        var options = new MapLoadOptions { ExpectedCategory = FileCategory.Grid };
+        if (!TryPrepare(data, source, options, out _, out var reader))
+            return false;
+
+        grid = new PreparedGrid(reader, source);
+        return true;
+    }
+
+    public bool TryFinishGrid(PreparedGrid prepared, MapId map, [NotNullWhen(true)] out Entity<MapGridComponent>? grid)
+    {
+        grid = null;
+        if (prepared.Reader is not { } reader || !_mapSystem.MapExists(map))
+            return false;
+
+        prepared.Reader = null;
+        _stopwatch.Restart();
+        var options = new MapLoadOptions { MergeMap = map, ExpectedCategory = FileCategory.Grid };
+        if (!TryFinishLoad(reader, prepared.Source, options, out var result))
+            return false;
+
+        if (result.Grids.Count != 1)
+        {
+            Delete(result);
+            return false;
+        }
+
+        grid = result.Grids.Single();
+        return true;
+    }
+
+    private bool TryPrepare(MappingDataNode data, string source, MapLoadOptions? options,
+        out MapLoadOptions opts, [NotNullWhen(true)] out EntityDeserializer? prepared)
+    {
+        prepared = null;
+        // LuaM-end
         _stopwatch.Restart();
         var ev = new BeforeEntityReadEvent();
         RaiseLocalEvent(ev);
 
-        var opts = options ?? MapLoadOptions.Default;
+        opts = options ?? MapLoadOptions.Default; // LuaM
 
         // If we are forcing a map id, we cannot auto-assign ids.
         opts.DeserializationOptions.AssignMapIds = opts.ForceMapId == null;
@@ -149,7 +204,12 @@ public sealed partial class MapLoaderSystem
             ev.RenamedPrototypes,
             ev.DeletedPrototypes);
 
-        if (!deserializer.TryProcessData())
+        // LuaM-start
+        bool processed;
+        using (_loadProfiler.Group("Map load: process"))
+            processed = deserializer.TryProcessData();
+        // LuaM-end
+        if (!processed)
         {
             Log.Debug($"Failed to process entity data in {source}");
             return false;
@@ -166,9 +226,20 @@ public sealed partial class MapLoaderSystem
             return false;
         }
 
+        // LuaM-start
+        prepared = deserializer;
+        return true;
+    }
+
+    private bool TryFinishLoad(EntityDeserializer deserializer, string source, MapLoadOptions opts,
+        [NotNullWhen(true)] out LoadResult? result)
+    {
+        result = null;
+        // LuaM-end
         try
         {
-            deserializer.CreateEntities();
+            using (_loadProfiler.Group("Map load: create")) // LuaM
+                deserializer.CreateEntities();
         }
         catch (Exception e)
         {
@@ -189,17 +260,24 @@ public sealed partial class MapLoaderSystem
 
         // Reparent entities if loading entities onto an existing map.
         var merged = new HashSet<EntityUid>();
-        MergeMaps(deserializer, opts, merged);
+        // LuaM-start
+        using (_loadProfiler.Group("Map load: merge"))
+            MergeMaps(deserializer, opts, merged);
 
-        if (!SetMapId(deserializer, opts))
-            return false;
+        using (_loadProfiler.Group("Map load: set id"))
+        {
+            if (!SetMapId(deserializer, opts))
+                return false;
+        }
 
-        // Apply any offsets & rotations specified by the load options
-        ApplyTransform(deserializer, opts);
+        using (_loadProfiler.Group("Map load: transform"))
+            ApplyTransform(deserializer, opts);
+        // LuaM-end
 
         try
         {
-            deserializer.StartEntities();
+            using (_loadProfiler.Group("Map load: start")) // LuaM
+                deserializer.StartEntities();
         }
         catch (Exception e)
         {
@@ -209,7 +287,8 @@ public sealed partial class MapLoaderSystem
         }
 
         if (opts.MergeMap is {} map)
-            MapInitalizeMerged(merged, map);
+            using (_loadProfiler.Group("Map load: merged MapInit")) // LuaM
+                MapInitalizeMerged(merged, map);
 
         result = deserializer.Result;
         Log.Debug($"Loaded map in {_stopwatch.Elapsed}");

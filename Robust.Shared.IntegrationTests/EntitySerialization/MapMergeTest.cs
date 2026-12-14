@@ -94,7 +94,22 @@ internal sealed partial class MapMergeTest : RobustIntegrationTest
         await server.WaitPost(() => mapSys.CreateMap(out mapId, runMapInit: false));
         Assert.That(mapSys.IsInitialized(mapId), Is.False);
         Assert.That(mapSys.IsPaused(mapId), Is.True);
-        await server.WaitAssertion(() => Assert.That(loader.TryLoadGrid(mapId, gridPath, out _)));
+        // LuaM-start
+        MapLoaderSystem.PreparedGrid? prepared = null;
+        await server.WaitAssertion(() =>
+        {
+            var count = entMan.EntityCount;
+            Assert.That(loader.TryReadFile(gridPath, out var data), Is.True);
+            Assert.That(loader.TryPrepareGrid(data!, gridPath.ToString(), out prepared), Is.True);
+            Assert.That(entMan.EntityCount, Is.EqualTo(count));
+        });
+        await server.WaitRunTicks(1);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(loader.TryFinishGrid(prepared!, mapId, out _), Is.True);
+            Assert.That(loader.TryFinishGrid(prepared!, mapId, out _), Is.False);
+        });
+        // LuaM-end
         Assert.That(entMan.Count<EntitySaveTestComponent>(), Is.EqualTo(1));
         grid = Find(nameof(grid), entMan);
         AssertPaused(grid);

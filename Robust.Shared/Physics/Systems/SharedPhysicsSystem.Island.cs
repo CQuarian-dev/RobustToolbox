@@ -558,7 +558,19 @@ public abstract partial class SharedPhysicsSystem
 
                 body.IslandIndex[idx] = i;
             }
+
+            // LuaM-start: only the body was copied to the aggregate. Return its scratch lists
+            // after assigning the index, without removing that index via ReturnIsland.
+            if (idx == loneIsland.Index)
+            {
+                _islandBodyPool.Return(bodies);
+                _islandContactPool.Return(contacts);
+                _islandJointPool.Return(joints);
+            }
+            // LuaM-end
         }
+
+        _prof.WriteValue("Lone island bodies", loneIsland.Bodies.Count); // LuaM
 
         // If we didn't use lone island just return it.
         if (loneIsland.Bodies.Count > 0)

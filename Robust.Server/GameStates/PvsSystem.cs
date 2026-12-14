@@ -28,6 +28,7 @@ namespace Robust.Server.GameStates;
 
 internal sealed partial class PvsSystem : EntitySystem
 {
+    [Dependency] private Robust.Shared.Profiling.ProfManager _tickProfiler = default!; // LuaM
     [Dependency] private IConfigurationManager _configManager = default!;
     [Dependency] private IServerEntityNetworkManager _netEntMan = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -229,20 +230,25 @@ internal sealed partial class PvsSystem : EntitySystem
         _getStateHandlers ??= EntityManager.EventBusInternal.GetNetCompEventHandlers<ComponentGetState>();
 
         // Wait for pending jobs and process disconnected players
-        ProcessDisconnections();
+        using (_tickProfiler.Group("PVS sync")) // LuaM
+            ProcessDisconnections();
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
-        CacheSessionData(players);
+        using (_tickProfiler.Group("PVS sessions")) // LuaM
+            CacheSessionData(players);
 
         // Lupine: the last leave job has finished; take out what clients held under the roots it evicted.
         if (CullingEnabled)
-            EvictRootDescendants();
+            using (_tickProfiler.Group("PVS evict")) // LuaM
+                EvictRootDescendants();
 
         // Get visible chunks, and update any dirty chunks.
-        BeforeSerializeStates();
+        using (_tickProfiler.Group("PVS prepare")) // LuaM
+            BeforeSerializeStates();
 
         // Construct & serialize the game state for each player (and update the replay).
-        SerializeStates();
+        using (_tickProfiler.Group("PVS serialize")) // LuaM
+            SerializeStates();
 
         foreach (var uid in _toDelete)
         {
@@ -251,12 +257,15 @@ internal sealed partial class PvsSystem : EntitySystem
         _toDelete.Clear();
 
         // Compress & send the states.
-        SendStates();
+        using (_tickProfiler.Group(_async ? "PVS enqueue" : "PVS send")) // LuaM
+            SendStates();
 
         // Cull deletion history.
-        AfterSerializeStates();
+        using (_tickProfiler.Group("PVS finish")) // LuaM
+            AfterSerializeStates();
 
-        ProcessLeavePvs();
+        using (_tickProfiler.Group("PVS leave")) // LuaM
+            ProcessLeavePvs();
     }
 
     private void ResetParallelism(int _) => ResetParallelism();
@@ -506,8 +515,10 @@ internal sealed partial class PvsSystem : EntitySystem
         // Figure out what chunks players can see and cache some chunk data.
         if (CullingEnabled)
         {
-            GetVisibleChunks();
-            ProcessVisibleChunks();
+            using (_tickProfiler.Group("PVS visible")) // LuaM
+                GetVisibleChunks();
+            using (_tickProfiler.Group("PVS chunks")) // LuaM
+                ProcessVisibleChunks();
         }
 
         ackJob?.WaitOne();

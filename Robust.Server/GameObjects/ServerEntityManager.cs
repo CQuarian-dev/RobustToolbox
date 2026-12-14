@@ -250,15 +250,19 @@ namespace Robust.Server.GameObjects
                 return;
             }
 
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-
-            if (message.Sequence != 0)
+            // LuaM-start
+            /* LuaCorp - Session readiness - Reject entity messages before session initialization.
+            This code is licensed under AGPLv3. See AGPLv3.txt */
+            if (!_playerManager.TryGetSessionByChannel(message.MsgChannel, out var player) ||
+                !ReferenceEquals(player.Channel, message.MsgChannel) ||
+                !_lastProcessedSequencesCmd.TryGetValue(player, out var lastSequence))
             {
-                if (_lastProcessedSequencesCmd[player] < message.Sequence)
-                {
-                    _lastProcessedSequencesCmd[player] = message.Sequence;
-                }
+                return;
             }
+
+            if (message.Sequence > lastSequence)
+                _lastProcessedSequencesCmd[player] = message.Sequence;
+            // LuaM-end
 
 #if EXCEPTION_TOLERANCE
             try

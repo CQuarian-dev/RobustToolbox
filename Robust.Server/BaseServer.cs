@@ -746,12 +746,14 @@ namespace Robust.Server
             using (TickUsage.WithLabels("Timers").NewTimer())
             {
                 _consoleHost.CommandBufferExecute();
-                _timerManager.UpdateTimers(frameEventArgs);
+                using (_prof.Group("Server timers")) // LuaM
+                    _timerManager.UpdateTimers(frameEventArgs);
             }
 
             using (TickUsage.WithLabels("AsyncTasks").NewTimer())
             {
-                _taskManager.ProcessPendingTasks();
+                using (_prof.Group("Server tasks")) // LuaM
+                    _taskManager.ProcessPendingTasks();
             }
 
             // Pass Histogram into the IEntityManager.Update so it can do more granular measuring.
@@ -764,7 +766,8 @@ namespace Robust.Server
 
             using (TickUsage.WithLabels("GameState").NewTimer())
             {
-                _stateManager.SendGameStateUpdate();
+                using (_prof.Group("Server state")) // LuaM
+                    _stateManager.SendGameStateUpdate();
             }
         }
 

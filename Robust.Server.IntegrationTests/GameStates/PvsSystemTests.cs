@@ -13,6 +13,24 @@ namespace Robust.UnitTesting.Server.GameStates;
 
 public sealed class PvsSystemTests : RobustIntegrationTest
 {
+    // LuaM-start
+    [Test]
+    public async Task ServerStateProfileContainsPvsPhases()
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var profiler = server.ResolveDependency<Robust.Shared.Profiling.ProfManager>();
+        await server.WaitPost(() => server.ResolveDependency<IConfigurationManager>().SetCVar(CVars.ProfEnabled, true));
+        await RunTicksSync(server, client, 3);
+
+        await server.WaitPost(() =>
+        {
+            foreach (var phase in new[] { "Server state", "PVS sync", "PVS prepare", "PVS serialize", "PVS finish" })
+                Assert.That(profiler.GetStringIdx(phase), Is.Not.Null, phase);
+        });
+    }
+    // LuaM-end
+
     /// <summary>
     /// Checks that there are no issues when an entity changes PVS chunk location multiple times in a single tick.
     /// </summary>
