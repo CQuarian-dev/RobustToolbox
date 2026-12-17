@@ -26,6 +26,18 @@ using Dependency = Robust.Shared.IoC.DependencyAttribute;
 
 namespace Robust.Server.GameStates;
 
+// LuaM-start
+/* LuaCorp - PVS recovery - Configure the server's full state request budget.
+   This code is licensed under AGPLv3. See AGPLv3.txt */
+[CVarDefs]
+internal static class PvsCVars
+{
+    public static readonly CVarDef<int> FullStatesPerTick = CVarDef.Create(
+        "net.pvs_full_states_per_tick", 12, CVar.ARCHIVE | CVar.SERVERONLY,
+        "Maximum queued full state requests served per server tick. Values below 1 are treated as 1.");
+}
+// LuaM-end
+
 internal sealed partial class PvsSystem : EntitySystem
 {
     [Dependency] private Robust.Shared.Profiling.ProfManager _tickProfiler = default!; // LuaM
@@ -48,6 +60,14 @@ internal sealed partial class PvsSystem : EntitySystem
     public const int DirtyBufferSize = 20;
 
     private static readonly TimeSpan FullStateRequestCooldown = TimeSpan.FromSeconds(1);
+
+    // LuaM-start
+    /* LuaCorp - PVS recovery - Spread simultaneous client requests across simulation ticks.
+       This code is licensed under AGPLv3. See AGPLv3.txt */
+    private readonly Queue<PvsSession> _fullRequests = new();
+    private readonly HashSet<PvsSession> _waitingForFull = new();
+    // LuaM-end
+
     // Note: If a client has ping higher than TickBuffer / TickRate, then the server will treat every entity as if it
     // had entered PVS for the first time. Note that due to the PVS budget, this buffer is easily overwhelmed.
 
@@ -233,6 +253,15 @@ internal sealed partial class PvsSystem : EntitySystem
         using (_tickProfiler.Group("PVS sync")) // LuaM
             ProcessDisconnections();
 
+        // LuaM-start
+        // Previous send, leave and deletion workers must finish before clearing session memory.
+        if (_fullRequests.Count != 0)
+        {
+            using (_tickProfiler.Group("PVS full"))
+                ProcessFullStateRequests();
+        }
+        // LuaM-end
+
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         using (_tickProfiler.Group("PVS sessions")) // LuaM
             CacheSessionData(players);
@@ -286,18 +315,19 @@ internal sealed partial class PvsSystem : EntitySystem
         if (!PlayerData.TryGetValue(session, out var pvsSession))
             return;
 
-        // A full state rebuild is expensive and the request is sent reliably.
-        // Coalesce requests while one is pending and rate limit subsequent ones.
-        var realTime = _gameTiming.RealTime;
-        if (pvsSession.RequestedFull || pvsSession.FullStateRequestCooldownEnd > realTime)
+        if (!TryQueueFullState(pvsSession)) // LuaM
             return;
-
-        pvsSession.FullStateRequestCooldownEnd = realTime + FullStateRequestCooldown;
 
         var lastAcked = pvsSession.LastReceivedAck;
 
         var sb = new StringBuilder();
         sb.Append($"Client {session} requested full state on tick {tick}. Last Acked: {lastAcked}. Curtick: {_gameTiming.CurTick}.");
+
+        // LuaM-start
+        var delay = pvsSession.FullStateRequestCooldownEnd - _gameTiming.RealTime;
+        if (delay > TimeSpan.Zero)
+            sb.Append($" Full state deferred by cooldown: {Math.Ceiling(delay.TotalMilliseconds)} ms remaining.");
+        // LuaM-end
 
         if (missingEntity != null)
         {
@@ -314,8 +344,51 @@ internal sealed partial class PvsSystem : EntitySystem
         }
 
         Log.Warning(sb.ToString());
-        ForceFullState(pvsSession);
     }
+
+    // LuaM-start
+    internal bool TryQueueFullState(PvsSession session)
+    {
+        // The client has stopped applying deltas. Keep one request until we can send the response.
+        if (session.RequestedFull || !_waitingForFull.Add(session))
+            return false;
+
+        _fullRequests.Enqueue(session);
+        return true;
+    }
+
+    private void ProcessFullStateRequests()
+    {
+        var now = _gameTiming.RealTime;
+        // Read once per non-empty tick. A non-positive setting must not stall waiting clients.
+        var limit = Math.Max(1, _configManager.GetCVar(PvsCVars.FullStatesPerTick));
+        var sent = 0;
+        // Visit each entry at most once, even if every session is still on cooldown.
+        var remaining = _fullRequests.Count;
+        while (sent < limit && remaining-- > 0)
+        {
+            var session = _fullRequests.Dequeue();
+            // A disconnected session's memory may already have been returned to the pool.
+            if (!PlayerData.TryGetValue(session.Session, out var current) || !ReferenceEquals(current, session))
+            {
+                _waitingForFull.Remove(session);
+                continue;
+            }
+
+            if (session.FullStateRequestCooldownEnd > now)
+            {
+                // Keep the entry in _waitingForFull to coalesce retries and skip unusable deltas.
+                _fullRequests.Enqueue(session);
+                continue;
+            }
+
+            _waitingForFull.Remove(session);
+            ForceFullState(session);
+            session.FullStateRequestCooldownEnd = _gameTiming.RealTime + FullStateRequestCooldown;
+            sent++;
+        }
+    }
+    // LuaM-end
 
     private void ForceFullState(PvsSession session)
     {
@@ -541,6 +614,8 @@ internal sealed partial class PvsSystem : EntitySystem
                 FreeSessionDataMemory(pvsSession);
             }
         }
+
+        _disconnected.Clear(); // LuaM
     }
 
     private WaitHandle? _sendTask;
@@ -566,10 +641,19 @@ internal sealed partial class PvsSystem : EntitySystem
     internal void CacheSessionData(ICommonSession[] players)
     {
         Array.Resize(ref _sessions, players.Length);
-        for (var i = 0; i < players.Length; i++)
+        // LuaM-start
+        // Clients waiting for recovery cannot apply deltas. Keep their history intact until their turn.
+        var count = 0;
+        foreach (var player in players)
         {
-            _sessions[i] = GetOrNewPvsSession(players[i]);
+            var session = GetOrNewPvsSession(player);
+            if (_waitingForFull.Count == 0 || !_waitingForFull.Contains(session))
+                _sessions[count++] = session;
         }
+
+        if (count != players.Length)
+            Array.Resize(ref _sessions, count);
+        // LuaM-end
     }
 
     private void AfterSerializeStates()

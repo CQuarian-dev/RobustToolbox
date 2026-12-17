@@ -128,6 +128,12 @@ internal sealed partial class PvsSystem
 
         WaitDeletionTask();
 
+        // LuaM-start
+        // A world reset forces a full state for everyone, superseding queued client requests.
+        _fullRequests.Clear();
+        _waitingForFull.Clear();
+        // LuaM-end
+
         _incomingReturns.Clear();
         _pendingReturns.Clear();
         _deletionJob.ToClear.Clear();

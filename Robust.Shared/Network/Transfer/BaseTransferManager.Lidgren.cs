@@ -4,36 +4,38 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Robust.Shared.Collections;
-using Robust.Shared.Network.Messages.Transfer;
 
 namespace Robust.Shared.Network.Transfer;
 
 internal abstract partial class BaseTransferManager
 {
+    // LuaM-start
+    // Keep the transfer identity so a worker's FailedNotConnected also wakes a blocked writer
+    // on the next frame, even before Lidgren publishes the channel status to the main thread.
     private readonly Lock _waitingSendChannelLock = new();
-    private readonly Dictionary<INetChannel, TaskCompletionSource> _waitingSendChannels = [];
-    private ValueList<(INetChannel, TaskCompletionSource)> _sendChannelQueue;
+    private readonly Dictionary<TransferImplLidgren, TaskCompletionSource> _waitingSendChannels = [];
+    private ValueList<(TransferImplLidgren, TaskCompletionSource)> _sendChannelQueue;
 
     public void FrameUpdate()
     {
         lock (_waitingSendChannelLock)
         {
-            foreach (var (channel, tcs) in _waitingSendChannels)
+            foreach (var (transfer, tcs) in _waitingSendChannels)
             {
-                if (!channel.IsConnected || SendCheck(channel))
-                    _sendChannelQueue.Add((channel, tcs));
+                if (!transfer.IsConnected || transfer.CanSendImmediately)
+                    _sendChannelQueue.Add((transfer, tcs));
             }
 
             // Remove BEFORE dispatching any TCSes, so we don't try to add to the list from a callback.
-            foreach (var (channel, _) in _sendChannelQueue)
+            foreach (var (transfer, _) in _sendChannelQueue)
             {
-                _waitingSendChannels.Remove(channel);
+                _waitingSendChannels.Remove(transfer);
             }
         }
 
-        foreach (var (channel, tcs) in _sendChannelQueue)
+        foreach (var (transfer, tcs) in _sendChannelQueue)
         {
-            if (!channel.IsConnected)
+            if (!transfer.IsConnected)
                 tcs.TrySetException(new NetChannelClosedException("Channel closed"));
             else
                 tcs.TrySetResult();
@@ -42,15 +44,15 @@ internal abstract partial class BaseTransferManager
         _sendChannelQueue.Clear();
     }
 
-    public async ValueTask WaitToSend(INetChannel channel)
+    public async ValueTask WaitToSend(TransferImplLidgren transfer)
     {
-        if (SendCheck(channel))
+        if (transfer.CanSendImmediately)
             return;
 
         TaskCompletionSource tcs;
         lock (_waitingSendChannelLock)
         {
-            ref var tcsSlot = ref CollectionsMarshal.GetValueRefOrAddDefault(_waitingSendChannels, channel, out _);
+            ref var tcsSlot = ref CollectionsMarshal.GetValueRefOrAddDefault(_waitingSendChannels, transfer, out _);
             tcsSlot ??= new TaskCompletionSource();
             tcs = tcsSlot;
         }
@@ -58,10 +60,8 @@ internal abstract partial class BaseTransferManager
         await tcs.Task;
     }
 
-    private static bool SendCheck(INetChannel channel)
-    {
-        return channel.CanSendImmediately(MsgTransferData.Method, MsgTransferData.Channel);
-    }
+    // LuaM-end
 
-    private sealed class NetChannelClosedException(string message) : Exception(message);
+    // LuaM - A closed transfer is an I/O failure handled by the resource sender.
+    private sealed class NetChannelClosedException(string message) : System.IO.IOException(message);
 }

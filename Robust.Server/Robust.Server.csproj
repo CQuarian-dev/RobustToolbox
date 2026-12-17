@@ -37,8 +37,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
     <PackageReference Include="YamlDotNet" />
 
-    <!-- Needed to pin transitive dependency versions. -->
-    <PackageReference Include="System.Text.Json" />
+    <!-- LuaM: .NET 10 supplies System.Text.Json. Keep the remaining package pins. -->
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Tracy-CSharp" />
   </ItemGroup>

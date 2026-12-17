@@ -2,6 +2,11 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using NUnit.Framework;
+// LuaM-start
+using Robust.Client.GameStates;
+using Robust.Server.GameStates;
+using Robust.Shared.Timing;
+// LuaM-end
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -14,6 +19,206 @@ namespace Robust.UnitTesting.Server.GameStates;
 public sealed class PvsSystemTests : RobustIntegrationTest
 {
     // LuaM-start
+    /* LuaCorp - PVS recovery - Verify bounded work, ordering, disconnects and reliable delivery.
+       This code is licensed under AGPLv3. See AGPLv3.txt */
+    [Test]
+    public async Task ConcurrentFullStateRequestsAreServedInOrder()
+    {
+        var server = StartServer();
+        await server.WaitIdleAsync();
+        var players = await server.AddDummySessions(100);
+        var pvs = server.System<PvsSystem>();
+        await server.WaitPost(() =>
+        {
+            server.CfgMan.SetCVar(CVars.NetPvsAsync, false);
+            server.CfgMan.SetCVar(CVars.NetPVS, true);
+            server.PvsTick(players);
+            server.PvsTick(players);
+
+            // One unaffected player keeps receiving deltas. One queued player disconnects.
+            foreach (var player in players[..^1])
+            {
+                var data = pvs.PlayerData[player];
+                Assert.That(pvs.TryQueueFullState(data), Is.True);
+                Assert.That(pvs.TryQueueFullState(data), Is.False);
+            }
+        });
+
+        await server.RemoveDummySession(players[0]);
+        await server.WaitPost(() =>
+        {
+            var remaining = players[1..];
+            var served = 0;
+            while (served < remaining.Length - 1)
+            {
+                var tick = server.Timing.CurTick;
+                server.PvsTick(remaining);
+                var batch = remaining.Where(p => pvs.PlayerData[p].LastReceivedAck == tick
+                    && pvs.PlayerData[p].FromTick == GameTick.Zero).ToArray();
+                var expected = remaining[served..^1].Take(PvsCVars.FullStatesPerTick.DefaultValue).ToArray();
+                Assert.That(batch, Is.EqualTo(expected));
+                Assert.That(pvs.PlayerData[remaining[^1]].LastReceivedAck, Is.EqualTo(tick));
+                foreach (var player in batch)
+                {
+                    Assert.That(pvs.PlayerData[player].ForceSendReliably, Is.True);
+                    Assert.That(pvs.PlayerData[player].FullStateRequestCooldownEnd, Is.GreaterThan(TimeSpan.Zero));
+                }
+
+                served += batch.Length;
+            }
+
+            Assert.That(pvs.PlayerData.ContainsKey(players[0]), Is.False);
+            server.PvsTick(remaining);
+            Assert.That(remaining.All(p => pvs.PlayerData[p].FromTick != GameTick.Zero), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task FullStateLimitAppliesToAlreadyQueuedRequests()
+    {
+        var server = StartServer();
+        await server.WaitIdleAsync();
+        var players = await server.AddDummySessions(40);
+        var pvs = server.System<PvsSystem>();
+        await server.WaitPost(() =>
+        {
+            server.CfgMan.SetCVar(CVars.NetPvsAsync, false);
+            server.CfgMan.SetCVar(CVars.NetPVS, true);
+            server.PvsTick(players);
+            server.PvsTick(players);
+            foreach (var player in players)
+                Assert.That(pvs.TryQueueFullState(pvs.PlayerData[player]), Is.True);
+
+            var served = 0;
+            void CheckBatch(int expected)
+            {
+                var tick = server.Timing.CurTick;
+                server.PvsTick(players);
+                var batch = players.Where(p => pvs.PlayerData[p].LastReceivedAck == tick
+                    && pvs.PlayerData[p].FromTick == GameTick.Zero);
+                Assert.That(batch, Is.EqualTo(players[served..(served + expected)]));
+                served += expected;
+            }
+
+            CheckBatch(12);
+            server.ConsoleHost.ExecuteCommand("cvar net.pvs_full_states_per_tick 8");
+            CheckBatch(8);
+            server.ConsoleHost.ExecuteCommand("cvar net.pvs_full_states_per_tick 16");
+            CheckBatch(16);
+            server.ConsoleHost.ExecuteCommand("cvar net.pvs_full_states_per_tick 0");
+            CheckBatch(1);
+            server.ConsoleHost.ExecuteCommand("cvar net.pvs_full_states_per_tick -1");
+            CheckBatch(1);
+            server.ConsoleHost.ExecuteCommand("cvar net.pvs_full_states_per_tick 12");
+            CheckBatch(2);
+        });
+    }
+
+    [Test]
+    public async Task DeferredFullStateDoesNotBlockReadySessions()
+    {
+        var server = StartServer();
+        await server.WaitIdleAsync();
+        var players = await server.AddDummySessions(PvsCVars.FullStatesPerTick.DefaultValue + 1);
+        var pvs = server.System<PvsSystem>();
+        await server.WaitPost(() =>
+        {
+            server.CfgMan.SetCVar(CVars.NetPvsAsync, false);
+            server.CfgMan.SetCVar(CVars.NetPVS, true);
+            server.PvsTick(players);
+            server.PvsTick(players);
+
+            var delayed = pvs.PlayerData[players[0]];
+            var previousAck = delayed.LastReceivedAck;
+            delayed.FullStateRequestCooldownEnd = TimeSpan.MaxValue;
+            foreach (var player in players)
+                Assert.That(pvs.TryQueueFullState(pvs.PlayerData[player]), Is.True);
+
+            var tick = server.Timing.CurTick;
+            server.PvsTick(players);
+            Assert.That(delayed.LastReceivedAck, Is.EqualTo(previousAck));
+            Assert.That(pvs.TryQueueFullState(delayed), Is.False);
+            foreach (var player in players[1..])
+            {
+                Assert.That(pvs.PlayerData[player].LastReceivedAck, Is.EqualTo(tick));
+                Assert.That(pvs.PlayerData[player].FromTick, Is.EqualTo(GameTick.Zero));
+            }
+
+            // Only the deferred entry remains. No retry should be needed when its cooldown expires.
+            server.PvsTick(players);
+            Assert.That(delayed.LastReceivedAck, Is.EqualTo(previousAck));
+            delayed.FullStateRequestCooldownEnd = TimeSpan.Zero;
+            tick = server.Timing.CurTick;
+            server.PvsTick(players);
+            Assert.That(delayed.LastReceivedAck, Is.EqualTo(tick));
+            Assert.That(delayed.FromTick, Is.EqualTo(GameTick.Zero));
+            Assert.That(delayed.ForceSendReliably, Is.True);
+            server.PvsTick(players);
+            Assert.That(delayed.FromTick, Is.EqualTo(tick));
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public Task ClientResumesAfterFullStateRequest(bool asyncSend)
+        => VerifyFullStateRecovery(asyncSend, repeatDuringCooldown: false);
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public Task ClientResumesAfterSecondFullStateRequestDuringCooldown(bool asyncSend)
+        => VerifyFullStateRecovery(asyncSend, repeatDuringCooldown: true);
+
+    private async Task VerifyFullStateRecovery(bool asyncSend, bool repeatDuringCooldown)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var state = client.ResolveDependency<IClientGameStateManager>();
+        var timing = client.ResolveDependency<Robust.Client.Timing.IClientGameTiming>();
+
+        // StartConnectedPair initiates the connection. Process the handshake before accessing the session.
+        await RunTicksSync(server, client, 10);
+        var session = server.PlayerMan.Sessions.Single();
+        NetEntity player = default;
+        await server.WaitPost(() =>
+        {
+            server.CfgMan.SetCVar(CVars.NetPVS, true);
+            server.CfgMan.SetCVar(CVars.NetPvsAsync, asyncSend);
+            var map = server.System<SharedMapSystem>().CreateMap();
+            var uid = server.EntMan.SpawnEntity(null, new EntityCoordinates(map, Vector2.Zero));
+            server.PlayerMan.SetAttachedEntity(session, uid);
+            server.PlayerMan.JoinGame(session);
+            player = server.EntMan.GetNetEntity(uid);
+        });
+        await RunTicksSync(server, client, 10);
+        Assert.That(client.EntMan.TryGetEntity(player, out _), Is.True);
+        var before = server.Timing.CurTick;
+        await client.WaitPost(() => state.RequestFullState());
+        await RunTicksSync(server, client, 10);
+
+        var data = server.System<PvsSystem>().PlayerData[session];
+        Assert.That(data.FullStateRequestCooldownEnd, Is.GreaterThan(TimeSpan.Zero));
+        Assert.That(timing.LastRealTick, Is.GreaterThan(before));
+
+        if (repeatDuringCooldown)
+        {
+            // Control the deadline explicitly so a slow machine cannot skip the cooldown or need a sleep.
+            var lastApplied = timing.LastRealTick;
+            await server.WaitPost(() => data.FullStateRequestCooldownEnd = TimeSpan.MaxValue);
+            await client.WaitPost(() => state.RequestFullState());
+            await RunTicksSync(server, client, 5);
+            Assert.That(timing.LastRealTick, Is.EqualTo(lastApplied));
+
+            var release = server.Timing.CurTick;
+            await server.WaitPost(() => data.FullStateRequestCooldownEnd = TimeSpan.Zero);
+            await RunTicksSync(server, client, 10);
+            Assert.That(data.FullStateRequestCooldownEnd, Is.GreaterThan(TimeSpan.Zero));
+            Assert.That(timing.LastRealTick, Is.GreaterThan(release));
+        }
+
+        Assert.That(client.EntMan.TryGetEntity(player, out var local), Is.True);
+        Assert.That(client.PlayerMan.LocalEntity, Is.EqualTo(local));
+    }
+
     [Test]
     public async Task ServerStateProfileContainsPvsPhases()
     {
@@ -25,7 +230,11 @@ public sealed class PvsSystemTests : RobustIntegrationTest
 
         await server.WaitPost(() =>
         {
-            foreach (var phase in new[] { "Server state", "PVS sync", "PVS prepare", "PVS serialize", "PVS finish" })
+            foreach (var phase in new[]
+                     {
+                         "Server CVars", "Server commands", "Entity network dispatch", "Server PostEngine",
+                         "Server state", "PVS sync", "PVS prepare", "PVS serialize", "PVS finish"
+                     })
                 Assert.That(profiler.GetStringIdx(phase), Is.Not.Null, phase);
         });
     }

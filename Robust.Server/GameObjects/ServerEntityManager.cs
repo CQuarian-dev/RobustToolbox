@@ -1,4 +1,5 @@
 using System;
+using Stopwatch = System.Diagnostics.Stopwatch; // LuaM
 using System.Collections.Generic;
 using JetBrains.Annotations;
 using Prometheus;
@@ -34,6 +35,7 @@ namespace Robust.Server.GameObjects
             "Amount of alive entities.");
 
         [Dependency] private IReplayRecordingManager _replay = default!;
+        [Dependency] private Robust.Shared.Profiling.ProfManager _networkProfiler = default!; // LuaM
         [Dependency] private IServerNetManager _networkManager = default!;
         [Dependency] private IGameTiming _gameTiming = default!;
         [Dependency] private IPlayerManager _playerManager = default!;
@@ -168,10 +170,21 @@ namespace Robust.Server.GameObjects
             UpdateTickHistogram(histogram);
 
             using (_entityNetHistogram?.NewTimer())
+            using (_networkProfiler.Group("Entity network dispatch")) // LuaM
             {
                 while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    DispatchEntityNetworkMessage(_queue.Take().msg);
+                    // LuaM-start
+                    var message = _queue.Take().msg;
+                    var start = Stopwatch.GetTimestamp();
+                    DispatchEntityNetworkMessage(message);
+                    var elapsed = Stopwatch.GetElapsedTime(start);
+                    if (elapsed.TotalMilliseconds >= 100)
+                    {
+                        var type = message.SystemMessage?.GetType().FullName ?? message.Type.ToString();
+                        _netEntSawmill.Warning($"Slow entity message {type} on tick {_gameTiming.CurTick}: {elapsed.TotalMilliseconds:F0} ms");
+                    }
+                    // LuaM-end
                 }
             }
 

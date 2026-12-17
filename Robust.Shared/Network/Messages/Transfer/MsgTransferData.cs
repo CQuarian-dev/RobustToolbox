@@ -16,6 +16,11 @@ internal sealed class MsgTransferData : NetMessage
 
     public ArraySegment<byte> Data;
 
+    // LuaM-start
+    // Local send context only. Not part of ReadFromBuffer / WriteToBuffer.
+    internal TransferImplLidgren? Sender;
+    // LuaM-end
+
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer)
     {
         var length = buffer.ReadVariableInt32();

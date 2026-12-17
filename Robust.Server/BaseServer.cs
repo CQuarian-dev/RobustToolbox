@@ -717,6 +717,7 @@ namespace Robust.Server
 
         private void Input(FrameEventArgs args)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("input", _time.CurTick); // LuaM
             using var _ = TickUsage.WithLabels("Inputs").NewTimer();
             _systemConsole.UpdateInput();
 
@@ -728,6 +729,7 @@ namespace Robust.Server
 
         private void Update(FrameEventArgs frameEventArgs)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("tick", _time.CurTick); // LuaM
             ServerCurTick.Set(_time.CurTick.Value);
             ServerCurTime.Set(_time.CurTime.TotalSeconds);
 
@@ -739,13 +741,15 @@ namespace Robust.Server
             }
 
             using (TickUsage.WithLabels("NetworkedCVar").NewTimer())
+            using (_prof.Group("Server CVars")) // LuaM
             {
                 _config.TickProcessMessages();
             }
 
             using (TickUsage.WithLabels("Timers").NewTimer())
             {
-                _consoleHost.CommandBufferExecute();
+                using (_prof.Group("Server commands")) // LuaM
+                    _consoleHost.CommandBufferExecute();
                 using (_prof.Group("Server timers")) // LuaM
                     _timerManager.UpdateTimers(frameEventArgs);
             }
@@ -760,6 +764,7 @@ namespace Robust.Server
             _entityManager.TickUpdate(frameEventArgs.DeltaSeconds, noPredictions: false, TickUsage);
 
             using (TickUsage.WithLabels("PostEngine").NewTimer())
+            using (_prof.Group("Server PostEngine")) // LuaM
             {
                 _modLoader.BroadcastUpdate(ModUpdateLevel.PostEngine, frameEventArgs);
             }
@@ -773,6 +778,7 @@ namespace Robust.Server
 
         private void FrameUpdate(FrameEventArgs frameEventArgs)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("frame", _time.CurTick); // LuaM
             ServerUpTime.Set(_uptimeStopwatch.Elapsed.TotalSeconds);
 
             _modLoader.BroadcastUpdate(ModUpdateLevel.FramePreEngine, frameEventArgs);

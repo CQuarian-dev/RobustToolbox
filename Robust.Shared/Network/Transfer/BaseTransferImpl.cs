@@ -134,7 +134,10 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         private ArraySegment<byte> _currentBuffer;
 
-        public override bool CanRead => true;
+        // LuaM-start
+        private int _disposed;
+        public override bool CanRead => Volatile.Read(ref _disposed) == 0;
+        // LuaM-end
 
         public ReceiveStream(ChannelReader<ArraySegment<byte>> bufferChannel)
         {
@@ -143,6 +146,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override int Read(Span<byte> buffer)
         {
+            ObjectDisposedException.ThrowIf(!CanRead, this); // LuaM
             var read = 0;
             var remainingSpan = buffer;
 
@@ -182,6 +186,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             Memory<byte> buffer,
             CancellationToken cancellationToken = default)
         {
+            ObjectDisposedException.ThrowIf(!CanRead, this); // LuaM
             var read = 0;
             var remainingSpan = buffer;
 
@@ -244,10 +249,17 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         protected override void Dispose(bool disposing)
         {
-            base.Dispose(disposing);
+            // LuaM-start
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                var buffer = _currentBuffer.Array;
+                _currentBuffer = default;
+                if (buffer != null)
+                    ArrayPool<byte>.Shared.Return(buffer);
+            }
+            // LuaM-end
 
-            if (disposing && _currentBuffer.Array != null)
-                ArrayPool<byte>.Shared.Return(_currentBuffer.Array);
+            base.Dispose(disposing);
         }
     }
 
@@ -262,7 +274,10 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
         private bool _isFirstTransmission = true;
         private int _bufferPos;
 
-        public override bool CanWrite => true;
+        // LuaM-start
+        private int _disposed;
+        public override bool CanWrite => Volatile.Read(ref _disposed) == 0;
+        // LuaM-end
 
         public ChunkedSendStream(BaseTransferImpl parent, long id, string key)
         {
@@ -281,6 +296,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // LuaM
             while (buffer.Length > 0)
             {
                 var remainingBufferSpace = _dataBuffer.AsSpan(_bufferPos);
@@ -301,6 +317,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             ReadOnlyMemory<byte> buffer,
             CancellationToken cancellationToken = default)
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // LuaM
             while (buffer.Length > 0)
             {
                 var remainingBufferSpace = _dataBuffer.AsSpan(_bufferPos);
@@ -319,11 +336,13 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override void Flush()
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // LuaM
             FlushAsync().Wait();
         }
 
         public override async Task FlushAsync(CancellationToken cancellationToken)
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // LuaM
             await FlushAsync(finish: false, cancellationToken).ConfigureAwait(false);
         }
 
@@ -386,31 +405,46 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             ArraySegment<byte> buffer,
             CancellationToken cancellationToken);
 
+        // LuaM-start
+        /* LuaCorp - Transfer disposal - Only the first close owns the final send and both buffers.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
         protected override void Dispose(bool disposing)
         {
-            FlushAsync(finish: true).AsTask().Wait();
-            DisposeCore();
+            FinishAsync().AsTask().Wait();
         }
 
-        public override async ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             GC.SuppressFinalize(this);
-            await FlushAsync(finish: true).ConfigureAwait(false);
-            DisposeCore();
+            return FinishAsync();
         }
 
-        private void DisposeCore()
+        private async ValueTask FinishAsync()
         {
-            ArrayPool<byte>.Shared.Return(_dataBuffer);
-            ArrayPool<byte>.Shared.Return(_headerBuffer);
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            try
+            {
+                await FlushAsync(finish: true).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(_dataBuffer);
+                ArrayPool<byte>.Shared.Return(_headerBuffer);
+            }
         }
+        // LuaM-end
 
         ~ChunkedSendStream()
         {
+            if (_dataBuffer == null) // LuaM - Construction failed before the stream was ready.
+                return;
+
             // Have to do this so the stream isn't permanently hanging on the receiving side.
             try
             {
-                FlushAsync(finish: true).AsTask().Wait();
+                FinishAsync().AsTask().Wait(); // LuaM
             }
             catch (Exception)
             {

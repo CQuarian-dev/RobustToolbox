@@ -266,6 +266,7 @@ namespace Robust.Shared.Network
             SynchronizeNetTime();
 
             IsServer = isServer;
+            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // LuaM
 
             _config.OnValueChanged(CVars.NetLidgrenLogWarning, LidgrenLogWarningChanged);
             _config.OnValueChanged(CVars.NetLidgrenLogError, LidgrenLogErrorChanged);

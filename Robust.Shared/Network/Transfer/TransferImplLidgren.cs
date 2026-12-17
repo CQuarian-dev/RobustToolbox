@@ -18,6 +18,15 @@ internal sealed class TransferImplLidgren(
 {
     private TaskCompletionSource? _serverInitTcs;
 
+    // LuaM-start
+    // Lidgren's public connection status can lag behind its send result until the next packet pump.
+    // The encryption worker reports failures to the transfer belonging to this connection only.
+    private volatile bool _disconnected;
+    internal bool IsConnected => !_disconnected && Channel.IsConnected;
+    internal bool CanSendImmediately => Channel.CanSendImmediately(MsgTransferData.Method, MsgTransferData.Channel);
+    internal void MarkDisconnected() => _disconnected = true;
+    // LuaM-end
+
     private (TransferFlags Flags, long TransferId, ChannelWriter<ArraySegment<byte>> Channel)? _parsedHeader;
 
     public override Task ServerInit()
@@ -43,7 +52,7 @@ internal sealed class TransferImplLidgren(
     {
         var id = Interlocked.Increment(ref OutgoingIdCounter);
 
-        return new SendStream(Channel, this, id, startInfo.MessageKey);
+        return new SendStream(this, id, startInfo.MessageKey); // LuaM
     }
 
     // We can't meaningfully communicate backpressure into Lidgren so this is our only option.
@@ -89,28 +98,44 @@ internal sealed class TransferImplLidgren(
 
     private sealed class SendStream : ChunkedSendStream
     {
-        private readonly INetChannel _channel;
+        // LuaM-start
+        private readonly TransferImplLidgren _transfer;
 
-        public SendStream(INetChannel channel, TransferImplLidgren parent, long id, string key) : base(parent, id, key)
+        public SendStream(TransferImplLidgren parent, long id, string key) : base(parent, id, key)
         {
-            _channel = channel;
+            _transfer = parent;
         }
+        // LuaM-end
 
         protected override async ValueTask SendChunkAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
-            if (!_channel.IsConnected)
+            // LuaM-start
+            if (!_transfer.IsConnected)
+                throw new InvalidOperationException("Channel is disconnected");
+
+            await Parent.Parent.WaitToSend(_transfer);
+            if (!_transfer.IsConnected)
                 throw new InvalidOperationException("Channel is disconnected");
 
             BaseTransferManager.SentDataMetrics.Inc(buffer.Count);
-
-            await Parent.Parent.WaitToSend(_channel);
-
             var msgData = new MsgTransferData
             {
-                Data = buffer
+                Data = buffer,
+                Sender = _transfer
             };
 
-            _channel.SendMessage(msgData);
+            // Disconnect can complete the encryption queue while this write is waiting for space.
+            try
+            {
+                _transfer.Channel.SendMessage(msgData);
+            }
+            catch (AggregateException e) when (e.InnerExceptions is [ChannelClosedException { InnerException: null } closed]
+                                               && _transfer.Channel.NetPeer.IsServer)
+            {
+                _transfer.MarkDisconnected();
+                throw new IOException("Transfer encryption queue closed", closed);
+            }
+            // LuaM-end
         }
     }
 }
