@@ -27,6 +27,28 @@ namespace Robust.Shared.Network
         public Func<string, Task<NetUserId?>>? AssignUserIdCallback { get; set; }
         public IServerNetManager.NetApprovalDelegate? HandleApprovalCallback { get; set; }
 
+        // LuaM-start - server-only admission before authentication and guest ID allocation.
+        public delegate NetDenyReason? IdentityFilter(NetUserData user, LoginType type);
+        public delegate NetDenyReason? LoginFilter(IPAddress address, ref string requestedName, out IdentityFilter? verify);
+        public LoginFilter? FilterLogin { get; set; }
+
+        internal string? CheckLogin(IPAddress address, ref string requestedName, out IdentityFilter? verify)
+        {
+            verify = null;
+            return FilterLogin?.Invoke(address, ref requestedName, out verify) is { } denied
+                ? EncodeDenial(denied)
+                : null;
+        }
+
+        private static string EncodeDenial(NetDenyReason denied)
+        {
+            var message = new NetDisconnectMessage(denied.Text);
+            foreach (var (key, value) in denied.AdditionalProperties)
+                message.Values[key] = value;
+            return message.Encode();
+        }
+        // LuaM-end
+
         private void SAGenerateKeys()
         {
             CryptoBox.KeyPair(CryptoPublicKey, _cryptoPrivateKey);
@@ -47,6 +69,14 @@ namespace Robust.Shared.Network
                 msgLogin.ReadFromBuffer(incPacket, _serializer);
 
                 var ip = connection.RemoteEndPoint.Address;
+                // LuaM-start
+                if (CheckLogin(ip, ref msgLogin.UserName, out var verifyIdentity) is { } denial)
+                {
+                    connection.Disconnect(denial);
+                    return;
+                }
+                // LuaM-end
+
                 var isLocal = IPAddress.IsLoopback(ip) && _config.GetCVar(CVars.AuthAllowLocal);
                 var canAuth = msgLogin.CanAuth;
                 var needPk = msgLogin.NeedPubKey;
@@ -240,6 +270,13 @@ namespace Robust.Shared.Network
                     $"{connection.RemoteEndPoint}: Raising Connecting event");
 
                 var endPoint = connection.RemoteEndPoint;
+                // LuaM-start - validate the resolved identity before content runs its database checks.
+                if (verifyIdentity?.Invoke(userData, type) is { } rejected)
+                {
+                    connection.Disconnect(EncodeDenial(rejected));
+                    return;
+                }
+                // LuaM-end
                 var connect = await OnConnecting(endPoint, userData, type);
                 if (connect.DenyReasonData is { } deny)
                 {
