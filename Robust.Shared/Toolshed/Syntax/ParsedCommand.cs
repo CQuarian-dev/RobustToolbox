@@ -26,8 +26,39 @@ public sealed class ParsedCommand
 
     internal readonly ConcreteCommandMethod Method;
 
+    // LuaM-start
+    internal const int MaxCommandDepth = 32;
+
+    internal sealed class CommandNestingError : ConError
+    {
+        public override FormattedMessage DescribeInner() =>
+            FormattedMessage.FromUnformatted("Command nesting limit exceeded.");
+    }
+
     public static bool TryParse(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
     {
+        if (ctx.CommandDepth >= MaxCommandDepth)
+        {
+            result = null;
+            if (!ctx.GenerateCompletions)
+                ctx.Error = new CommandNestingError();
+            return false;
+        }
+
+        ctx.CommandDepth++;
+        try
+        {
+            return TryParseCore(ctx, piped, out result);
+        }
+        finally
+        {
+            ctx.CommandDepth--;
+        }
+    }
+
+    private static bool TryParseCore(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
+    {
+        // LuaM-end
         var checkpoint = ctx.Save();
         var oldBundle = ctx.Bundle;
         DebugTools.AssertNull(ctx.Error);

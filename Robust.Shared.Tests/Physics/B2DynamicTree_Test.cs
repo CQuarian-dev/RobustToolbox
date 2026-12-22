@@ -69,6 +69,37 @@ namespace Robust.Shared.Tests.Physics
             Assert.That(tree.NodeCount, Is.Zero);
         }
 
+        // LuaM-start
+        [Test]
+        public void EqualCostMovesPreserveTraversalAndCategoryMasks()
+        {
+            var tree = new B2DynamicTree<int>();
+            var box = Box2.UnitCentered;
+            var a = tree.CreateProxy(box, 1, 1);
+            var b = tree.CreateProxy(box, 2, 2);
+            tree.CreateProxy(box, 4, 3);
+
+            List<int> Query(uint mask)
+            {
+                var hits = new List<int>();
+                tree.Query(box, mask, (_, value) =>
+                {
+                    hits.Add(value);
+                    return true;
+                });
+                return hits;
+            }
+
+            Assert.That(Query(7), Is.EqualTo(new[] { 2, 3, 1 }));
+            tree.MoveProxy(a, box);
+            Assert.That(Query(7), Is.EqualTo(new[] { 1, 2, 3 }));
+            tree.DestroyProxy(b);
+            tree.CreateProxy(box, 8, 4);
+            Assert.That(Query(15), Is.EqualTo(new[] { 1, 4, 3 }));
+            Assert.That(Query(8), Is.EqualTo(new[] { 4 }));
+        }
+        // LuaM-end
+
         [Test]
         public void AddAndQuery()
         {

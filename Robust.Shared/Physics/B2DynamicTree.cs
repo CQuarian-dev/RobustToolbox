@@ -1028,10 +1028,7 @@ namespace Robust.Shared.Physics
 	        // warning: node pointer can change after allocation
 	        var nodes = _nodes;
 	        node.Parent = oldParent;
-            node.UserData = default!;
-            node.Aabb = leafAABB.Union(nodes[sibling].Aabb);
-            node.CategoryBits = nodes[leaf].CategoryBits | nodes[sibling].CategoryBits;
-            node.Height = (short)(nodes[sibling].Height + 1);
+            // LuaM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
 
 	        if (oldParent != Proxy.Free)
 	        {
@@ -1061,7 +1058,7 @@ namespace Robust.Shared.Physics
 	        }
 
 	        // Stage 3: walk back up the tree fixing heights and AABBs
-	        var index = nodes[leaf].Parent;
+            var index = newParent; // LuaM
 	        while (index != Proxy.Free)
             {
                 ref var indexNode = ref nodes[index];

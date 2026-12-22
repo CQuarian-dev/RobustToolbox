@@ -719,12 +719,22 @@ namespace Robust.Server
         {
             using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("input", _time.CurTick); // LuaM
             using var _ = TickUsage.WithLabels("Inputs").NewTimer();
-            _systemConsole.UpdateInput();
+            // LuaM-start
+            using (_prof.Group("Input console"))
+                _systemConsole.UpdateInput();
 
-            _network.ProcessPackets();
-            _taskManager.ProcessPendingTasks();
+            using (_prof.Group("Input packets"))
+                _network.ProcessPackets();
 
-            _modLoader.BroadcastUpdate(ModUpdateLevel.InputPostEngine, args);
+            using (_prof.Group("Input tasks"))
+                _taskManager.ProcessPendingTasks();
+
+            if (_taskManager is TaskManager tasks)
+                _prof.WriteValue("Input callbacks", tasks.LastProcessedCount);
+
+            using (_prof.Group("Input post engine"))
+                _modLoader.BroadcastUpdate(ModUpdateLevel.InputPostEngine, args);
+            // LuaM-end
         }
 
         private void Update(FrameEventArgs frameEventArgs)

@@ -23,10 +23,14 @@ namespace Robust.Shared.Asynchronous
             SynchronizationContext.SetSynchronizationContext(_mainThreadContext);
         }
 
+        // LuaM-start
+        internal int LastProcessedCount { get; private set; }
+
         public void ProcessPendingTasks()
         {
-            _mainThreadContext.ProcessPendingTasks();
+            LastProcessedCount = _mainThreadContext.ProcessPendingTasks();
         }
+        // LuaM-end
 
         public void RunOnMainThread(Action callback)
         {

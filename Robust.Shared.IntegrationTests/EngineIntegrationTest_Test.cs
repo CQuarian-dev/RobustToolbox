@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Robust.Server.Console; // LuaM
 using Robust.Server.Player;
 using Robust.Shared.Enums;
 using Robust.Shared.IoC;
@@ -44,6 +45,20 @@ namespace Robust.UnitTesting.Shared
             await server.WaitPost(() => Assert.Throws<AssertionException>(() => server.ConsoleHost.ExecuteCommand("aaaaaaaa")));
             await server.WaitPost(() => Assert.Throws<AssertionException>(() => server.ConsoleHost.ExecuteCommand("cvar")));
         }
+
+        // LuaM-start
+        [Test]
+        public void RemoteConsoleInputLimit()
+        {
+            var limit = ServerConsoleHost.MaxRemoteCommandLength;
+            var text = new string('a', limit);
+            Assert.That(ServerConsoleHost.IsRemoteCommandWithinLimit(text), Is.True);
+            Assert.That(ServerConsoleHost.IsRemoteCommandWithinLimit(text + "a"), Is.False);
+            Assert.That(ServerConsoleHost.IsRemoteCommandWithinLimit(text, [text]), Is.True);
+            Assert.That(ServerConsoleHost.IsRemoteCommandWithinLimit("a", [text, "b"]), Is.False);
+            Assert.That(ServerConsoleHost.IsRemoteCommandWithinLimit("help", ["help"]), Is.True);
+        }
+        // LuaM-end
 
         [Test]
         public async Task ServerClientPairConnectCorrectlyTest()

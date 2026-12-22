@@ -10,6 +10,35 @@ namespace Robust.UnitTesting.Shared.Toolshed;
 // Add a test here to make sure it doesn't come back.
 internal sealed partial class ToolshedParserTest
 {
+    // LuaM-start
+    [Test]
+    public async Task CommandDepthIsBoundedAndRestored()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            const int nearLimit = ParsedCommand.MaxCommandDepth - 1;
+            var parser = new ParserContext("i 1 + { i 2 }", Toolshed) { CommandDepth = nearLimit };
+            Assert.That(CommandRun.TryParse(parser, null, null, out _), Is.False);
+            Assert.That(parser.Error, Is.TypeOf<ParsedCommand.CommandNestingError>());
+            Assert.That(parser.CommandDepth, Is.EqualTo(nearLimit));
+
+            var completion = new ParserContext("i 1 + { i 2 }", Toolshed)
+            {
+                GenerateCompletions = true,
+                CommandDepth = nearLimit
+            };
+            Assert.That(CommandRun.TryParse(completion, null, null, out _), Is.False);
+            Assert.That(completion.Completions, Is.Null);
+            Assert.That(completion.CommandDepth, Is.EqualTo(nearLimit));
+
+            var flat = new ParserContext("i 1 + 2", Toolshed) { CommandDepth = nearLimit };
+            Assert.That(CommandRun.TryParse(flat, null, null, out _), Is.True);
+            Assert.That(flat.CommandDepth, Is.EqualTo(nearLimit));
+            AssertResult("i 1 + { i 2 }", 3);
+        });
+    }
+    // LuaM-end
+
     // Memorializing the fact I never fixed this shit in BQL reee
     [Test, TestOf(typeof(Quantity))]
     public async Task Bug_QuantityPercentage_BeforeTime()

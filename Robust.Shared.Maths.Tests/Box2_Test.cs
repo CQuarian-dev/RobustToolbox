@@ -319,10 +319,45 @@ namespace Robust.Shared.Maths.Tests
             Assert.That(result.Top, Is.EqualTo(2f));
         }
 
+        // LuaM-start
+        /* LuaCorp - Verify the exact bounds used when refitting spatial trees.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
+        [Test]
+        public void UnionPreservesScalarBounds()
+        {
+            Box2[] boxes =
+            [
+                Box2.UnitCentered,
+                new(0f, -0f, 0f, -0f),
+                new(-0f, 0f, -0f, 0f),
+                new(-float.Epsilon, 1f, 0f, 1f),
+                new(float.NegativeInfinity, -10f, float.PositiveInfinity, 2f),
+                new(float.NaN, 0f, 1f, 1f),
+                new(0f, 0f, 1f, float.NaN),
+            ];
+
+            foreach (var a in boxes)
+            foreach (var b in boxes)
+            {
+                var min = Vector2.Min(a.BottomLeft, b.BottomLeft);
+                var max = Vector2.Max(a.TopRight, b.TopRight);
+                var expected = min.X <= max.X && min.Y <= max.Y
+                    ? new Box2(min.X, min.Y, max.X, max.Y)
+                    : default;
+                var actual = a.Union(b);
+                Assert.That(BitConverter.SingleToInt32Bits(actual.Left), Is.EqualTo(BitConverter.SingleToInt32Bits(expected.Left)));
+                Assert.That(BitConverter.SingleToInt32Bits(actual.Bottom), Is.EqualTo(BitConverter.SingleToInt32Bits(expected.Bottom)));
+                Assert.That(BitConverter.SingleToInt32Bits(actual.Right), Is.EqualTo(BitConverter.SingleToInt32Bits(expected.Right)));
+                Assert.That(BitConverter.SingleToInt32Bits(actual.Top), Is.EqualTo(BitConverter.SingleToInt32Bits(expected.Top)));
+            }
+        }
+        // LuaM-end
+
         [Test, TestCaseSource(nameof(UnionStaticCases))]
         public void Box2UnionStatic(Box2 boxOne, Box2 boxTwo, Box2 expected)
         {
             Assert.That(Box2.Union(boxOne, boxTwo), Is.EqualTo(expected));
+            Assert.That(Box2.UnionPerimeter(boxOne, boxTwo), Is.EqualTo(Box2.Perimeter(expected))); // LuaM
         }
 
         [Test, TestCaseSource(nameof(EnlargeAabbCases))]

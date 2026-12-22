@@ -344,11 +344,23 @@ public abstract partial class SharedPhysicsSystem
             // TODO: pool these lists??
             new List<(Joint Joint, float Error)>());
 
+        // LuaM-start: count work in the existing passes, before the lone-body batch is added.
+        var profile = _prof.IsEnabled && _netMan.IsServer;
+        var movingGrids = 0;
+        var largestIsland = 0;
+        var solvedContacts = 0;
+        // LuaM-end
+
         // Build the relevant islands / graphs for all bodies.
         foreach (var ent in _awakeBodyList)
         {
             var xform = ent.Comp2;
             var seed = ent.Comp1;
+            // LuaM-start
+            if (profile && xform.GridUid == ent.Owner &&
+                (seed.LinearVelocity != Vector2.Zero || seed.AngularVelocity != 0f))
+                movingGrids++;
+            // LuaM-end
 
             // I tried not running prediction for non-contacted entities but unfortunately it looked like shit
             // when contact broke so if you want to try that then GOOD LUCK.
@@ -542,6 +554,13 @@ public abstract partial class SharedPhysicsSystem
                     MapUid = mapUid.Value
                 };
                 _islands.Add(data);
+                // LuaM-start
+                if (profile)
+                {
+                    largestIsland = Math.Max(largestIsland, bodies.Count);
+                    solvedContacts += contacts.Count;
+                }
+                // LuaM-end
                 idx = data.Index;
             }
 
@@ -570,7 +589,17 @@ public abstract partial class SharedPhysicsSystem
             // LuaM-end
         }
 
-        _prof.WriteValue("Lone island bodies", loneIsland.Bodies.Count); // LuaM
+        // LuaM-start
+        _prof.WriteValue("Lone island bodies", loneIsland.Bodies.Count);
+        if (profile)
+        {
+            _prof.WriteValue("Awake bodies", _awakeBodyList.Count);
+            _prof.WriteValue("Moving grids", movingGrids);
+            _prof.WriteValue("Connected islands", _islands.Count);
+            _prof.WriteValue("Largest island", largestIsland);
+            _prof.WriteValue("Solver contacts", solvedContacts);
+        }
+        // LuaM-end
 
         // If we didn't use lone island just return it.
         if (loneIsland.Bodies.Count > 0)
@@ -1120,18 +1149,24 @@ public abstract partial class SharedPhysicsSystem
             var xform = bodyEnt.Comp2;
 
             var linVelocity = linearVelocities[offset + i];
-            var physicsDirtied = false;
+            // LuaM-start
+            /* LuaCorp - Track the solver's velocity changes without changing simulation order.
+               This code is licensed under AGPLv3. See AGPLv3.txt */
+            var parent = xform.ParentUid;
+            var linearChanged = false;
+            var angularChanged = false;
+            // LuaM-end
 
             if (!float.IsNaN(linVelocity.X) && !float.IsNaN(linVelocity.Y))
             {
-                physicsDirtied |= SetLinearVelocity(uid, linVelocity, false, body: body);
+                linearChanged = SetLinearVelocity(uid, linVelocity, false, body: body); // LuaM
             }
 
             var angVelocity = angularVelocities[offset + i];
 
             if (!float.IsNaN(angVelocity))
             {
-                physicsDirtied |= SetAngularVelocity(uid, angVelocity, false, body: body);
+                angularChanged = SetAngularVelocity(uid, angVelocity, false, body: body); // LuaM
             }
 
             // Temporary NaN guards until PVS is fixed.
@@ -1144,10 +1179,23 @@ public abstract partial class SharedPhysicsSystem
                     xform);
             }
 
-            if (physicsDirtied)
+            // LuaM-start
+            if (!linearChanged && !angularChanged)
+                continue;
+
+            // Reparenting can change both velocities. ApplyForce relies on ClearForces
+            // to mark its fields, so keep the full update when automatic clearing is off.
+            if (!_netMan.IsServer || !_autoClearForces || xform.ParentUid != parent || !body.Awake)
             {
                 Dirty(uid, body);
+                continue;
             }
+
+            if (linearChanged)
+                DirtyField(uid, body, nameof(PhysicsComponent.LinearVelocity));
+            if (angularChanged)
+                DirtyField(uid, body, nameof(PhysicsComponent.AngularVelocity));
+            // LuaM-end
         }
     }
 

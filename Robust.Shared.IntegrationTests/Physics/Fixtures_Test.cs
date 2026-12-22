@@ -40,6 +40,43 @@ internal sealed class Fixtures_Test
         mapSystem.DeleteMap(map);
     }
 
+    // LuaM-start
+    /* LuaCorp - Check refitting of a shared parent and requeuing of unchanged bounds.
+       This code is licensed under AGPLv3. See AGPLv3.txt */
+    [Test]
+    public void UpdateEntityTreeRequeuesAndMovesExistingProxy()
+    {
+        var (sim, ent, fixture, proxy, _, mapId, _, lookup, broadphase) = SetupQueuedProxy();
+        var entities = sim.Resolve<IEntityManager>();
+        var moves = entities.System<SharedPhysicsSystem>().MoveBuffer;
+        var tree = broadphase.StaticTree;
+        var original = proxy.AABB;
+
+        // Both leaves start at the origin. Moving one must grow the parent without losing the other.
+        var neighbor = CreatePhysicsEntity(sim, mapId);
+        var other = entities.GetComponent<FixturesComponent>(neighbor).Fixtures[FixtureId].Proxies.Single();
+
+        moves.Clear();
+        lookup.UpdateEntityTree(ent);
+        Assert.That(fixture.Proxies.Single(), Is.SameAs(proxy));
+        Assert.That(proxy.AABB, Is.EqualTo(original));
+        Assert.That(moves, Does.Contain(proxy));
+
+        moves.Clear();
+        var position = new Vector2(8f, -4f);
+        entities.System<SharedTransformSystem>().SetLocalPosition(ent, position);
+        var moved = fixture.Shape.ComputeAABB(new Transform(position, 0f), 0);
+        Assert.That(fixture.ProxyTree, Is.SameAs(tree));
+        Assert.That(tree.GetProxy(proxy.ProxyId), Is.SameAs(proxy));
+        Assert.That(proxy.AABB, Is.EqualTo(moved));
+        Assert.That(tree.QueryAabb(original, approx: true), Does.Not.Contain(proxy));
+        Assert.That(tree.QueryAabb(moved, approx: true), Does.Contain(proxy));
+        Assert.That(moves, Does.Contain(proxy));
+        Assert.That(tree.QueryAabb(original, approx: true), Does.Contain(other));
+        Assert.That(tree.QueryAabb(moved, approx: true), Does.Not.Contain(other));
+    }
+    // LuaM-end
+
     [Test]
     public void RemoveFixturesComponentClearsQueuedProxy()
     {

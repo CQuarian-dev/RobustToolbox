@@ -23,8 +23,12 @@ namespace Robust.Shared.Physics.Systems
     {
 #if DEBUG
         [Dependency] private SharedDebugRayDrawingSystem _sharedDebugRaySystem = default!;
-        [Dependency] private INetManager _netMan = default!;
 #endif
+        // LuaM-start
+        /* LuaCorp - Server physics profiling and velocity deltas also need the network role in Release.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
+        [Dependency] private INetManager _netMan = default!;
+        // LuaM-end
 
         /// <summary>
         /// Checks to see if the specified collision rectangle collides with any of the physBodies under management.

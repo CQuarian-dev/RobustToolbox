@@ -59,6 +59,7 @@ public sealed partial class ParserContext
 
     public readonly string Input;
     public int MaxIndex { get; }
+    internal int CommandDepth; // LuaM
 
     public int Index { get; private set; }
 
@@ -97,6 +98,7 @@ public sealed partial class ParserContext
         MaxIndex = Math.Min(parserContext.MaxIndex, Index + sliceSize - 1);
         VariableParser = parserContext.VariableParser;
         Session = parserContext.Session;
+        CommandDepth = parserContext.CommandDepth; // LuaM
     }
 
     public bool EatMatch(char c) => EatMatch(new Rune(c));
