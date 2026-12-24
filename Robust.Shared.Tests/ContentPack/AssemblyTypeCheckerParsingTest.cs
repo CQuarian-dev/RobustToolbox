@@ -10,6 +10,21 @@ namespace Robust.Shared.Tests.ContentPack
     [TestFixture]
     internal sealed class AssemblyTypeCheckerParsingTest
     {
+        // LuaM-start
+        [Test]
+        public void UriAllowsUseButBlocksInheritance()
+        {
+            using var stream = typeof(Robust.Shared.ContentPack.AssemblyTypeChecker).Assembly
+                .GetManifestResourceStream("Robust.Shared.ContentPack.Sandbox.yml")!;
+            using var reader = new System.IO.StreamReader(stream);
+            var yaml = new YamlDotNet.RepresentationModel.YamlStream();
+            yaml.Load(reader);
+            var uri = yaml.Documents[0].RootNode["Types"]["System"]["Uri"];
+            Assert.That(bool.Parse(uri["All"].ToString()), Is.True);
+            Assert.That(uri["Inherit"].ToString(), Is.EqualTo("Block"));
+        }
+        // LuaM-end
+
         [Test]
         public void TestMethod()
         {
