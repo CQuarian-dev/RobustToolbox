@@ -254,6 +254,8 @@ public sealed class TransferDisconnectTest : RobustIntegrationTest
         sender.Dispose();
         Assert.That(sender.CanWrite, Is.False);
         await sender.DisposeAsync();
+        Assert.That(async () => await sender.WriteAsync(new byte[] { 44 }), Throws.TypeOf<ObjectDisposedException>());
+        Assert.That(() => sender.Flush(), Throws.TypeOf<ObjectDisposedException>());
         channel.Verify(c => c.SendMessage(It.IsAny<NetMessage>()), Times.Exactly(2));
 
         await server.WaitRunTicks(1);

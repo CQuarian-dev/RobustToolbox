@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -128,6 +127,9 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
         }
     }
 
+    // Content has access to these streams and can use them after disposal or from multiple threads.
+    // So these never return buffers to the array pool.
+
     private sealed class ReceiveStream : SaneStream
     {
         private readonly ChannelReader<ArraySegment<byte>> _bufferChannel;
@@ -154,11 +156,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             {
                 if (_currentBuffer.Array == null || _currentBuffer.Count <= 0)
                 {
-                    if (_currentBuffer.Array != null)
-                    {
-                        ArrayPool<byte>.Shared.Return(_currentBuffer.Array);
-                        _currentBuffer = default;
-                    }
+                    _currentBuffer = default;
 
                     if (!_bufferChannel.TryRead(out _currentBuffer))
                     {
@@ -194,11 +192,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             {
                 if (_currentBuffer.Array == null || _currentBuffer.Count <= 0)
                 {
-                    if (_currentBuffer.Array != null)
-                    {
-                        ArrayPool<byte>.Shared.Return(_currentBuffer.Array);
-                        _currentBuffer = default;
-                    }
+                    _currentBuffer = default;
 
                     if (!_bufferChannel.TryRead(out _currentBuffer))
                     {
@@ -247,20 +241,14 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             return _bufferChannel.TryRead(out _currentBuffer);
         }
 
+        // SCM-start
         protected override void Dispose(bool disposing)
         {
-            // SCM-start
-            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
-            {
-                var buffer = _currentBuffer.Array;
-                _currentBuffer = default;
-                if (buffer != null)
-                    ArrayPool<byte>.Shared.Return(buffer);
-            }
-            // SCM-end
-
+            if (disposing)
+                Interlocked.Exchange(ref _disposed, 1);
             base.Dispose(disposing);
         }
+        // SCM-end
     }
 
     protected abstract class ChunkedSendStream : SaneStream
@@ -269,8 +257,8 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
         private readonly long _id;
         private readonly string _key;
 
-        private readonly byte[] _headerBuffer;
-        private readonly byte[] _dataBuffer;
+        private readonly byte[] _headerBuffer = new byte[MaxHeaderSize];
+        private readonly byte[] _dataBuffer = new byte[BufferSize];
         private bool _isFirstTransmission = true;
         private int _bufferPos;
 
@@ -289,14 +277,12 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             Parent = parent;
             _id = id;
             _key = key;
-
-            _headerBuffer = ArrayPool<byte>.Shared.Rent(MaxHeaderSize);
-            _dataBuffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
+
             while (buffer.Length > 0)
             {
                 var remainingBufferSpace = _dataBuffer.AsSpan(_bufferPos);
@@ -318,6 +304,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
+
             while (buffer.Length > 0)
             {
                 var remainingBufferSpace = _dataBuffer.AsSpan(_bufferPos);
@@ -406,7 +393,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             CancellationToken cancellationToken);
 
         // SCM-start
-        /* SCM - Transfer disposal - Only the first close owns the final send and both buffers.
+        /* SCM - Transfer disposal - Only the first close sends the final chunk.
            This code is licensed under AGPLv3. See AGPLv3.txt */
         protected override void Dispose(bool disposing)
         {
@@ -419,26 +406,18 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             return FinishAsync();
         }
 
-        private async ValueTask FinishAsync()
+        private ValueTask FinishAsync()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
+                return ValueTask.CompletedTask;
 
-            try
-            {
-                await FlushAsync(finish: true).ConfigureAwait(false);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(_dataBuffer);
-                ArrayPool<byte>.Shared.Return(_headerBuffer);
-            }
+            return FlushAsync(finish: true);
         }
         // SCM-end
 
         ~ChunkedSendStream()
         {
-            if (_dataBuffer == null) // SCM - Construction failed before the stream was ready.
+            if (Parent == null) // SCM - Construction failed before the stream was ready.
                 return;
 
             // Have to do this so the stream isn't permanently hanging on the receiving side.

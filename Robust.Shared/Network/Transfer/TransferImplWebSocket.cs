@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Buffers;
 using System.IO;
 using System.Net;
 using System.Net.WebSockets;
@@ -20,7 +19,8 @@ internal abstract class TransferImplWebSocket : BaseTransferImpl
 
     internal const int RandomKeyBytes = 32;
 
-    private readonly byte[] _headerBuffer = ArrayPool<byte>.Shared.Rent(MaxHeaderSize);
+    // SCM - ReceiveAsync can still be using the header when Dispose cancels the read.
+    private readonly byte[] _headerBuffer = new byte[MaxHeaderSize]; // SCM
 
     private readonly CancellationTokenSource _readCancel = new();
 
@@ -165,7 +165,7 @@ internal abstract class TransferImplWebSocket : BaseTransferImpl
     {
         while (!cancel.IsCancellationRequested)
         {
-            var buf = ArrayPool<byte>.Shared.Rent(BufferSize);
+            var buf = new byte[BufferSize];
             var result = await ws.ReceiveAsync(buf.AsMemory(), cancel).ConfigureAwait(false);
 
             BaseTransferManager.ReceivedDataMetrics.Inc(result.Count);
@@ -190,7 +190,5 @@ internal abstract class TransferImplWebSocket : BaseTransferImpl
         // Cancel first, so the read loop knows the socket closing under it is expected.
         _readCancel.Cancel();
         WebSocket?.Dispose();
-
-        ArrayPool<byte>.Shared.Return(_headerBuffer);
     }
 }
