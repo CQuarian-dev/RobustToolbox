@@ -33,7 +33,7 @@
     </PackageReference>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
 
-    <!-- LuaM: .NET 10 supplies System.Formats.Asn1. Keep the remaining package pins. -->
+    <!-- SCM: .NET 10 supplies System.Formats.Asn1. Keep the remaining package pins. -->
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
   </ItemGroup>
 

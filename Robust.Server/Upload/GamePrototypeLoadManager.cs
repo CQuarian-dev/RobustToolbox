@@ -1,9 +1,9 @@
-// LuaM-start
+// SCM-start
 using System;
 using System.Diagnostics;
 using System.Text;
 using Robust.Shared.Prototypes;
-// LuaM-end
+// SCM-end
 using Robust.Server.Console;
 using Robust.Server.Player;
 using Robust.Shared.IoC;
@@ -32,7 +32,7 @@ public sealed partial class GamePrototypeLoadManager : SharedPrototypeLoadManage
         _sawmill = _logManager.GetSawmill("adminbus");
     }
 
-    // LuaM-start
+    // SCM-start
     private long _attempt;
 
     public override void SendGamePrototype(string prototype)
@@ -107,7 +107,7 @@ public sealed partial class GamePrototypeLoadManager : SharedPrototypeLoadManage
             _sawmill.Log(level, diagnostics.Failure, "{Header:l} {Details:l}", header, details);
         }
     }
-    // LuaM-end
+    // SCM-end
 
     internal void SendToNewUser(INetChannel channel)
     {

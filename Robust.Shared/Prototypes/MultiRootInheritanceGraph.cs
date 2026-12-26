@@ -74,7 +74,7 @@ public sealed class MultiRootInheritanceGraph<T> where T : notnull
         }
     }
 
-    // LuaM-start
+    // SCM-start
     // Replace incoming edges only. Remove(force: true) would orphan the node's children.
     internal void ReplaceParents(T id, T[]? parents, Stack<Action> undo)
     {
@@ -115,7 +115,7 @@ public sealed class MultiRootInheritanceGraph<T> where T : notnull
                 _edges.Remove(parent);
         }
     }
-    // LuaM-end
+    // SCM-end
 
     public bool Remove(T id, bool force = false)
     {

@@ -60,7 +60,7 @@ public abstract partial class PrototypeManager
         Categories = categories.ToFrozenDictionary(x => x.Key, x => (IReadOnlyList<EntityPrototype>)x.Value);
     }
 
-    // LuaM-start
+    // SCM-start
     // ReloadPrototypes has already expanded the edit to include all concrete descendants.
     private void UpdateUploadCategories(IReadOnlyDictionary<string, IPrototype> modified,
         IReadOnlyDictionary<string, IPrototype> previous)
@@ -101,7 +101,7 @@ public abstract partial class PrototypeManager
 
         Categories = result.ToFrozenDictionary();
     }
-    // LuaM-end
+    // SCM-end
 
     private Dictionary<string, HashSet<EntityCategoryPrototype>> GetAutomaticCategories()
     {
@@ -140,16 +140,16 @@ public abstract partial class PrototypeManager
         Dictionary<EntProtoId, IReadOnlySet<EntityCategoryPrototype>> cache,
         Dictionary<string, HashSet<EntityCategoryPrototype>> autoCategories,
         Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>> categories,
-        IReadOnlyDictionary<string, IPrototype>? modified = null) // LuaM
+        IReadOnlyDictionary<string, IPrototype>? modified = null) // SCM
     {
         if (cache.TryGetValue(id, out var existing))
             return existing;  // Already Updated
 
-        // LuaM-start
+        // SCM-start
         // Abstract parents have no instance. Resolve those from their mappings as usual.
         if (modified != null && !modified.ContainsKey(id) && TryIndex(id, out var unchanged))
             return unchanged.Categories;
-        // LuaM-end
+        // SCM-end
 
         var set = new HashSet<EntityCategoryPrototype>();
 
@@ -179,7 +179,7 @@ public abstract partial class PrototypeManager
         // Get inherited categories
         foreach (var (parentId, _) in EnumerateAllParents<EntityPrototype>(id))
         {
-            var parentCategories = UpdateCategories(parentId, cache, autoCategories, categories, modified); // LuaM
+            var parentCategories = UpdateCategories(parentId, cache, autoCategories, categories, modified); // SCM
             foreach (var category in parentCategories)
             {
                 if (category.Inheritable)
@@ -203,7 +203,7 @@ public abstract partial class PrototypeManager
 
         cache.Add(id, set);
         protoInstance.Categories = set;
-        protoInstance.HideSpawnMenu = false; // LuaM
+        protoInstance.HideSpawnMenu = false; // SCM
 
         foreach (var category in set)
         {

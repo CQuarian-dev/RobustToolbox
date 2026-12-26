@@ -2,10 +2,10 @@ using System.Numerics;
 using NUnit.Framework;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
-// LuaM-start
+// SCM-start
 using Robust.Shared.Physics.BroadPhase;
 using Robust.Shared.Physics.Dynamics;
-// LuaM-end
+// SCM-end
 
 namespace Robust.Shared.Tests.Physics
 {
@@ -73,7 +73,7 @@ namespace Robust.Shared.Tests.Physics
             Assert.That(tree.NodeCount, Is.Zero);
         }
 
-        // LuaM-start
+        // SCM-start
         [Test]
         public void EqualCostMovesPreserveTraversalAndCategoryMasks()
         {
@@ -156,7 +156,7 @@ namespace Robust.Shared.Tests.Physics
             tree.RayCast(ref segment, Record, ray, 0f);
             Assert.That(segment, Is.EqualTo(new[] { (0, 0f) }));
         }
-        // LuaM-end
+        // SCM-end
 
         [Test]
         public void AddAndQuery()

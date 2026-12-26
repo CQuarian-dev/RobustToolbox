@@ -1,12 +1,12 @@
 using System;
-using System.Collections.Concurrent; // LuaM
+using System.Collections.Concurrent; // SCM
 using System.Threading.Tasks;
 using Prometheus;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
-using Robust.Shared.Physics; // LuaM
+using Robust.Shared.Physics; // SCM
 using Robust.Shared.Player;
 using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
@@ -16,12 +16,12 @@ namespace Robust.Server.GameStates;
 
 internal sealed partial class PvsSystem
 {
-    // LuaM-start
-    /* LuaCorp - Share read-only fixture snapshots within one parallel serialization pass.
+    // SCM-start
+    /* SCM - Share read-only fixture snapshots within one parallel serialization pass.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     private readonly ConcurrentDictionary<FixturesComponent, IComponentState> _fixtureSnapshots = new();
     private bool _cacheFixtures;
-    // LuaM-end
+    // SCM-end
 
     [Dependency] private IRobustSerializer _serializer = default!;
 
@@ -33,7 +33,7 @@ internal sealed partial class PvsSystem
         using var _ = Histogram.WithLabels("Serialize States").NewTimer();
         var opts = new ParallelOptions {MaxDegreeOfParallelism = _parallelMgr.ParallelProcessCount};
         _oldestAck = GameTick.MaxValue.Value;
-        // LuaM-start
+        // SCM-start
         _cacheFixtures = _sessions.Length > 1;
         try
         {
@@ -45,7 +45,7 @@ internal sealed partial class PvsSystem
             _cacheFixtures = false;
             _fixtureSnapshots.Clear();
         }
-        // LuaM-end
+        // SCM-end
     }
 
     /// <summary>

@@ -10,7 +10,7 @@ namespace Robust.UnitTesting.Shared.Toolshed;
 // Add a test here to make sure it doesn't come back.
 internal sealed partial class ToolshedParserTest
 {
-    // LuaM-start
+    // SCM-start
     [Test]
     public async Task CommandDepthIsBoundedAndRestored()
     {
@@ -37,7 +37,7 @@ internal sealed partial class ToolshedParserTest
             AssertResult("i 1 + { i 2 }", 3);
         });
     }
-    // LuaM-end
+    // SCM-end
 
     // Memorializing the fact I never fixed this shit in BQL reee
     [Test, TestOf(typeof(Quantity))]

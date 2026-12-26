@@ -92,7 +92,7 @@ internal sealed partial class PvsSystem
         return evicted;
     }
 
-    // LuaM-start
+    // SCM-start
     private float _evictSeconds;
     private float _evictIntervalSeconds;
 
@@ -106,7 +106,7 @@ internal sealed partial class PvsSystem
         _evictAgeTicks = SecondsToTicks(_evictSeconds);
         _evictIntervalTicks = Math.Max(1, SecondsToTicks(_evictIntervalSeconds));
     }
-    // LuaM-end
+    // SCM-end
 
     private void OnEvictBudgetChanged(int value) => _evictBudget = Math.Max(0, value);
 

@@ -56,12 +56,12 @@ public interface IBroadPhase
         in Ray ray,
         bool approx = false);
 
-    // LuaM-start
+    // SCM-start
     internal void QueryRay(
         DynamicTree<FixtureProxy>.RayQueryCallbackDelegate callback,
         in Ray ray,
         float maxLength);
-    // LuaM-end
+    // SCM-end
 
     void Rebuild(bool fullBuild);
 

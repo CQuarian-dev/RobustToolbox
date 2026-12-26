@@ -1,14 +1,14 @@
 /*
- * LuaCorp - This file is licensed under AGPLv3
- * Copyright (c) 2026 LuaCorp Contributors
+ * SCM - This file is licensed under AGPLv3
+ * Copyright (c) 2026 SCM Contributors
  * See AGPLv3.txt for details.
  */
 using System.Collections.Concurrent;
-// LuaM-start
+// SCM-start
 using Stopwatch = System.Diagnostics.Stopwatch;
 using Lidgren.Network;
 using Robust.Shared.Upload;
-// LuaM-end
+// SCM-end
 using Moq;
 using NUnit.Framework;
 using Robust.Shared;
@@ -21,7 +21,7 @@ using Robust.Shared.Timing;
 
 namespace Robust.UnitTesting.Server.Network;
 
-// LuaM-start
+// SCM-start
 public sealed class EncryptionQueueMonitorTest : RobustIntegrationTest
 {
     [Test]
@@ -110,4 +110,4 @@ public sealed class EncryptionQueueMonitorTest : RobustIntegrationTest
         return new NetManager.EncryptionQueueMonitor(Environment.CurrentManagedThreadId, log.Object, profiler);
     }
 }
-// LuaM-end
+// SCM-end

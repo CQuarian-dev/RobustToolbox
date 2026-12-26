@@ -319,8 +319,8 @@ namespace Robust.Shared.Maths.Tests
             Assert.That(result.Top, Is.EqualTo(2f));
         }
 
-        // LuaM-start
-        /* LuaCorp - Verify the exact bounds used when refitting spatial trees.
+        // SCM-start
+        /* SCM - Verify the exact bounds used when refitting spatial trees.
            This code is licensed under AGPLv3. See AGPLv3.txt */
         [Test]
         public void UnionPreservesScalarBounds()
@@ -351,13 +351,13 @@ namespace Robust.Shared.Maths.Tests
                 Assert.That(BitConverter.SingleToInt32Bits(actual.Top), Is.EqualTo(BitConverter.SingleToInt32Bits(expected.Top)));
             }
         }
-        // LuaM-end
+        // SCM-end
 
         [Test, TestCaseSource(nameof(UnionStaticCases))]
         public void Box2UnionStatic(Box2 boxOne, Box2 boxTwo, Box2 expected)
         {
             Assert.That(Box2.Union(boxOne, boxTwo), Is.EqualTo(expected));
-            Assert.That(Box2.UnionPerimeter(boxOne, boxTwo), Is.EqualTo(Box2.Perimeter(expected))); // LuaM
+            Assert.That(Box2.UnionPerimeter(boxOne, boxTwo), Is.EqualTo(Box2.Perimeter(expected))); // SCM
         }
 
         [Test, TestCaseSource(nameof(EnlargeAabbCases))]

@@ -6,7 +6,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
-using Robust.Shared.Upload; // LuaM
+using Robust.Shared.Upload; // SCM
 
 namespace Robust.UnitTesting.Shared.Prototypes;
 
@@ -266,7 +266,7 @@ internal sealed class PrototypeManagerCategoriesTest : OurRobustUnitTest
 ";
 }
 
-// LuaM-start
+// SCM-start
 [TestFixture]
 internal sealed class PrototypeUploadCategoriesTest : RobustIntegrationTest
 {
@@ -355,7 +355,7 @@ internal sealed class PrototypeUploadCategoriesTest : RobustIntegrationTest
         });
     }
 }
-// LuaM-end
+// SCM-end
 
 internal sealed partial class AutoCategoryComponent : Component;
 

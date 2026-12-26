@@ -1028,7 +1028,7 @@ namespace Robust.Shared.Physics
 	        // warning: node pointer can change after allocation
 	        var nodes = _nodes;
 	        node.Parent = oldParent;
-            // LuaM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
+            // SCM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
 
 	        if (oldParent != Proxy.Free)
 	        {
@@ -1058,7 +1058,7 @@ namespace Robust.Shared.Physics
 	        }
 
 	        // Stage 3: walk back up the tree fixing heights and AABBs
-            var index = newParent; // LuaM
+            var index = newParent; // SCM
 	        while (index != Proxy.Free)
             {
                 ref var indexNode = ref nodes[index];
@@ -2330,13 +2330,13 @@ namespace Robust.Shared.Physics
 
         public void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input)
         {
-            // LuaM-start
+            // SCM-start
             RayCast(ref state, callback, input, float.PositiveInfinity);
         }
 
         internal void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input, float maxLength)
         {
-            // LuaM-end
+            // SCM-end
 
             var stack = new GrowableStack<Proxy>(stackalloc Proxy[256]);
 
@@ -2354,7 +2354,7 @@ namespace Robust.Shared.Physics
 
                 ref var node = ref Unsafe.Add(ref baseRef, proxy);
 
-                if (!input.Intersects(node.Aabb, out var dist, out var hit) || dist > maxLength) // LuaM
+                if (!input.Intersects(node.Aabb, out var dist, out var hit) || dist > maxLength) // SCM
                 {
                     continue;
                 }

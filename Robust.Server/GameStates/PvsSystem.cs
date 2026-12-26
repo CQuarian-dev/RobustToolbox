@@ -26,8 +26,8 @@ using Dependency = Robust.Shared.IoC.DependencyAttribute;
 
 namespace Robust.Server.GameStates;
 
-// LuaM-start
-/* LuaCorp - PVS recovery - Configure the server's full state request budget.
+// SCM-start
+/* SCM - PVS recovery - Configure the server's full state request budget.
    This code is licensed under AGPLv3. See AGPLv3.txt */
 [CVarDefs]
 internal static class PvsCVars
@@ -36,11 +36,11 @@ internal static class PvsCVars
         "net.pvs_full_states_per_tick", 12, CVar.ARCHIVE | CVar.SERVERONLY,
         "Maximum queued full state requests served per server tick. Values below 1 are treated as 1.");
 }
-// LuaM-end
+// SCM-end
 
 internal sealed partial class PvsSystem : EntitySystem
 {
-    [Dependency] private Robust.Shared.Profiling.ProfManager _tickProfiler = default!; // LuaM
+    [Dependency] private Robust.Shared.Profiling.ProfManager _tickProfiler = default!; // SCM
     [Dependency] private IConfigurationManager _configManager = default!;
     [Dependency] private IServerEntityNetworkManager _netEntMan = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -61,12 +61,12 @@ internal sealed partial class PvsSystem : EntitySystem
 
     private static readonly TimeSpan FullStateRequestCooldown = TimeSpan.FromSeconds(1);
 
-    // LuaM-start
-    /* LuaCorp - PVS recovery - Spread simultaneous client requests across simulation ticks.
+    // SCM-start
+    /* SCM - PVS recovery - Spread simultaneous client requests across simulation ticks.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     private readonly Queue<PvsSession> _fullRequests = new();
     private readonly HashSet<PvsSession> _waitingForFull = new();
-    // LuaM-end
+    // SCM-end
 
     // Note: If a client has ping higher than TickBuffer / TickRate, then the server will treat every entity as if it
     // had entered PVS for the first time. Note that due to the PVS budget, this buffer is easily overwhelmed.
@@ -250,33 +250,33 @@ internal sealed partial class PvsSystem : EntitySystem
         _getStateHandlers ??= EntityManager.EventBusInternal.GetNetCompEventHandlers<ComponentGetState>();
 
         // Wait for pending jobs and process disconnected players
-        using (_tickProfiler.Group("PVS sync")) // LuaM
+        using (_tickProfiler.Group("PVS sync")) // SCM
             ProcessDisconnections();
 
-        // LuaM-start
+        // SCM-start
         // Previous send, leave and deletion workers must finish before clearing session memory.
         if (_fullRequests.Count != 0)
         {
             using (_tickProfiler.Group("PVS full"))
                 ProcessFullStateRequests();
         }
-        // LuaM-end
+        // SCM-end
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
-        using (_tickProfiler.Group("PVS sessions")) // LuaM
+        using (_tickProfiler.Group("PVS sessions")) // SCM
             CacheSessionData(players);
 
         // Lupine: the last leave job has finished; take out what clients held under the roots it evicted.
         if (CullingEnabled)
-            using (_tickProfiler.Group("PVS evict")) // LuaM
+            using (_tickProfiler.Group("PVS evict")) // SCM
                 EvictRootDescendants();
 
         // Get visible chunks, and update any dirty chunks.
-        using (_tickProfiler.Group("PVS prepare")) // LuaM
+        using (_tickProfiler.Group("PVS prepare")) // SCM
             BeforeSerializeStates();
 
         // Construct & serialize the game state for each player (and update the replay).
-        using (_tickProfiler.Group("PVS serialize")) // LuaM
+        using (_tickProfiler.Group("PVS serialize")) // SCM
             SerializeStates();
 
         foreach (var uid in _toDelete)
@@ -286,14 +286,14 @@ internal sealed partial class PvsSystem : EntitySystem
         _toDelete.Clear();
 
         // Compress & send the states.
-        using (_tickProfiler.Group(_async ? "PVS enqueue" : "PVS send")) // LuaM
+        using (_tickProfiler.Group(_async ? "PVS enqueue" : "PVS send")) // SCM
             SendStates();
 
         // Cull deletion history.
-        using (_tickProfiler.Group("PVS finish")) // LuaM
+        using (_tickProfiler.Group("PVS finish")) // SCM
             AfterSerializeStates();
 
-        using (_tickProfiler.Group("PVS leave")) // LuaM
+        using (_tickProfiler.Group("PVS leave")) // SCM
             ProcessLeavePvs();
     }
 
@@ -315,7 +315,7 @@ internal sealed partial class PvsSystem : EntitySystem
         if (!PlayerData.TryGetValue(session, out var pvsSession))
             return;
 
-        if (!TryQueueFullState(pvsSession)) // LuaM
+        if (!TryQueueFullState(pvsSession)) // SCM
             return;
 
         var lastAcked = pvsSession.LastReceivedAck;
@@ -323,11 +323,11 @@ internal sealed partial class PvsSystem : EntitySystem
         var sb = new StringBuilder();
         sb.Append($"Client {session} requested full state on tick {tick}. Last Acked: {lastAcked}. Curtick: {_gameTiming.CurTick}.");
 
-        // LuaM-start
+        // SCM-start
         var delay = pvsSession.FullStateRequestCooldownEnd - _gameTiming.RealTime;
         if (delay > TimeSpan.Zero)
             sb.Append($" Full state deferred by cooldown: {Math.Ceiling(delay.TotalMilliseconds)} ms remaining.");
-        // LuaM-end
+        // SCM-end
 
         if (missingEntity != null)
         {
@@ -346,7 +346,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Log.Warning(sb.ToString());
     }
 
-    // LuaM-start
+    // SCM-start
     internal bool TryQueueFullState(PvsSession session)
     {
         // The client has stopped applying deltas. Keep one request until we can send the response.
@@ -388,7 +388,7 @@ internal sealed partial class PvsSystem : EntitySystem
             sent++;
         }
     }
-    // LuaM-end
+    // SCM-end
 
     private void ForceFullState(PvsSession session)
     {
@@ -574,7 +574,7 @@ internal sealed partial class PvsSystem : EntitySystem
         // Eviction sweeps read every session data slot, so the job clearing freed slots must be done first. Already
         // waited for in ProcessDisconnections; kept so a caller that skips that still can't race the job.
         WaitDeletionTask();
-        UpdateEvictTicks(); // LuaM
+        UpdateEvictTicks(); // SCM
 
         _rangeLimitedRoots.Clear();
         foreach (var uid in _pvsOverride.RangeLimited)
@@ -588,9 +588,9 @@ internal sealed partial class PvsSystem : EntitySystem
         // Figure out what chunks players can see and cache some chunk data.
         if (CullingEnabled)
         {
-            using (_tickProfiler.Group("PVS visible")) // LuaM
+            using (_tickProfiler.Group("PVS visible")) // SCM
                 GetVisibleChunks();
-            using (_tickProfiler.Group("PVS chunks")) // LuaM
+            using (_tickProfiler.Group("PVS chunks")) // SCM
                 ProcessVisibleChunks();
         }
 
@@ -615,7 +615,7 @@ internal sealed partial class PvsSystem : EntitySystem
             }
         }
 
-        _disconnected.Clear(); // LuaM
+        _disconnected.Clear(); // SCM
     }
 
     private WaitHandle? _sendTask;
@@ -641,7 +641,7 @@ internal sealed partial class PvsSystem : EntitySystem
     internal void CacheSessionData(ICommonSession[] players)
     {
         Array.Resize(ref _sessions, players.Length);
-        // LuaM-start
+        // SCM-start
         // Clients waiting for recovery cannot apply deltas. Keep their history intact until their turn.
         var count = 0;
         foreach (var player in players)
@@ -653,13 +653,13 @@ internal sealed partial class PvsSystem : EntitySystem
 
         if (count != players.Length)
             Array.Resize(ref _sessions, count);
-        // LuaM-end
+        // SCM-end
     }
 
     private void AfterSerializeStates()
     {
         CleanupDirty();
-        FlushStaleOverrides(); // LuaM
+        FlushStaleOverrides(); // SCM
 
         if (_oldestAck == GameTick.MaxValue.Value)
         {

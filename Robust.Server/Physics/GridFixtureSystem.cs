@@ -256,7 +256,7 @@ namespace Robust.Server.Physics
             }
 
             _isSplitting = true;
-            // LuaM-start
+            // SCM-start
             try
             {
                 SplitDisconnectedGrids(uid, dirtyNodes, grid, splitComp);
@@ -276,7 +276,7 @@ namespace Robust.Server.Physics
         private void SplitDisconnectedGrids(EntityUid uid, HashSet<ChunkSplitNode> dirtyNodes,
             MapGridComponent grid, GridSplitNodeComponent splitComp)
         {
-            // LuaM-end
+            // SCM-end
             Log.Debug($"Started split check for {ToPrettyString(uid)}");
 
             while (dirtyNodes.Count > 0)
@@ -440,7 +440,7 @@ namespace Robust.Server.Physics
                         splitComp.Nodes[node.Group.Chunk.Indices].Nodes.Remove(node);
                     }
 
-                    // LuaM-start
+                    // SCM-start
                     try
                     {
                         var postSplit = new PostGridSplitEvent(oldGridUid, newGridUid);
@@ -451,7 +451,7 @@ namespace Robust.Server.Physics
                         _maps.SetTiles(oldGridUid, oldGrid, oldTileData);
                         GenerateSplitNodes(newGridUid, newGrid);
                     }
-                    // LuaM-end
+                    // SCM-end
                     SendNodeDebug(newGridUid);
                 }
 

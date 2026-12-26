@@ -49,11 +49,11 @@ internal sealed partial class PvsSystem
         }
         else
         {
-            // LuaM-start
+            // SCM-start
             // -- без отсечения ничего не эвиктится, а отложенное удаление стёрло бы то, что шлёт это состояние
             session.Evicted.Clear();
             session.EvictedRoots.Clear();
-            // LuaM-end
+            // SCM-end
             GetAllEntityStates(session);
         }
 

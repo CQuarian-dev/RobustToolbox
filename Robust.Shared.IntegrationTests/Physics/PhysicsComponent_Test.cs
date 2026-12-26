@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
-using Robust.Shared.Timing; // LuaM
+using Robust.Shared.Timing; // SCM
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
@@ -19,8 +19,8 @@ namespace Robust.UnitTesting.Shared.Physics
     [TestOf(typeof(PhysicsComponent))]
     internal sealed class PhysicsComponent_Test : RobustIntegrationTest
     {
-        // LuaM-start
-        /* LuaCorp - Validate solver deltas against a full snapshot, including missed ACKs.
+        // SCM-start
+        /* SCM - Validate solver deltas against a full snapshot, including missed ACKs.
            This code is licensed under AGPLv3. See AGPLv3.txt */
         [TestCase(true, false)]
         [TestCase(false, true)]
@@ -197,7 +197,7 @@ namespace Robust.UnitTesting.Shared.Physics
                 Assert.That(empty, Is.EqualTo(3 * samples));
             });
         }
-        // LuaM-end
+        // SCM-end
 
         [Test]
         public async Task TestPointLinearImpulse()

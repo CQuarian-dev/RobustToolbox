@@ -311,14 +311,14 @@ public partial class PrototypeManager
         }
     }
 
-    private ExtractedMappingData? ExtractMapping(MappingDataNode dataNode, PrototypeUpload? upload = null) // LuaM
+    private ExtractedMappingData? ExtractMapping(MappingDataNode dataNode, PrototypeUpload? upload = null) // SCM
     {
         var typeNode = dataNode.Get<ValueDataNode>("type");
         var type = typeNode.Value;
-        // LuaM-start
+        // SCM-start
         if (upload?.Diagnostics is { } audit && dataNode.TryGet<ValueDataNode>(IdDataFieldAttribute.Name, out var rawId))
             audit.Record(type, rawId.Value);
-        // LuaM-end
+        // SCM-end
         if (_ignoredPrototypeTypes.Contains(type))
             return null;
 
@@ -379,7 +379,7 @@ public partial class PrototypeManager
                     variantCollection.Insert(0, idNode.Value);
 
                     // Register all variants of the source prototype as a collection for later reference.
-                    // LuaM-start
+                    // SCM-start
                     if (upload == null)
                         RegisterVariantCollection(kindData, variantCollection);
                     else
@@ -391,7 +391,7 @@ public partial class PrototypeManager
                                 upload.Diagnostics.Record(type, variant);
                         }
                     }
-                    // LuaM-end
+                    // SCM-end
                 }
                 else
                 {
@@ -428,7 +428,7 @@ public partial class PrototypeManager
         Dictionary<Type, HashSet<string>>? changed,
         bool partial,
         ResPath? file,
-        PrototypeUpload? upload = null) // LuaM
+        PrototypeUpload? upload = null) // SCM
     {
         var (kind, id, _, _, _, _) = mapping;
 
@@ -441,7 +441,7 @@ public partial class PrototypeManager
             throw new PrototypeLoadException($"Duplicate ID: '{id}' for kind '{kind}'");
         }
 
-        MergeMappingExisting(mapping, changed, partial, kindData, existing, file, upload); // LuaM
+        MergeMappingExisting(mapping, changed, partial, kindData, existing, file, upload); // SCM
     }
 
     private MappingDataNode MergeMappingExisting(
@@ -451,7 +451,7 @@ public partial class PrototypeManager
         KindData kindData,
         MappingDataNode? existing,
         ResPath? file,
-        PrototypeUpload? upload = null) // LuaM
+        PrototypeUpload? upload = null) // SCM
     {
         var (kind, id, parents, data, partialOnly, _) = mapping;
         int? existingPartialDataIndex = null;
@@ -518,13 +518,13 @@ public partial class PrototypeManager
         }
         else
         {
-            upload?.Remember(kindData.RawResults, id); // LuaM
+            upload?.Remember(kindData.RawResults, id); // SCM
             kindData.RawResults[id] = data;
         }
 
         if (kindData.Inheritance is { } inheritance)
         {
-            // LuaM-start
+            // SCM-start
             if (upload != null)
             {
                 // A stock client retains the old graph edge when the last parent is omitted.
@@ -535,7 +535,7 @@ public partial class PrototypeManager
             }
             else if (parents != null)
                 inheritance.Add(id, parents);
-            // LuaM-end
+            // SCM-end
             else if (!partial || existing == null) // If this is partial we don't want to mess up the inheritance graph
                 inheritance.Add(id);
         }
@@ -553,14 +553,14 @@ public partial class PrototypeManager
         bool overwrite = false,
         Dictionary<Type, HashSet<string>>? changed = null,
         bool partial = false)
-    // LuaM-start
+    // SCM-start
     {
         LoadFromStream(stream, overwrite, changed, partial, null);
     }
 
     private void LoadFromStream(TextReader stream, bool overwrite, Dictionary<Type, HashSet<string>>? changed,
         bool partial, PrototypeUpload? upload)
-    // LuaM-end
+    // SCM-end
     {
         _hasEverBeenReloaded = true;
 
@@ -574,11 +574,11 @@ public partial class PrototypeManager
                 var rootNode = (SequenceDataNode)document.Root;
                 foreach (var node in rootNode.Cast<MappingDataNode>())
                 {
-                    var extracted = ExtractMapping(node, upload); // LuaM
+                    var extracted = ExtractMapping(node, upload); // SCM
                     if (extracted == null)
                         continue;
 
-                    MergeMapping(extracted, overwrite, changed, partial, null, upload); // LuaM
+                    MergeMapping(extracted, overwrite, changed, partial, null, upload); // SCM
 
                     // If the prototype has variants, we need to add each of these to the extracted list as well
                     if (extracted.VariantData is null)
@@ -589,7 +589,7 @@ public partial class PrototypeManager
                         if (variantExtracted is null)
                             continue;
 
-                        MergeMapping(variantExtracted, overwrite, changed, partial, null, upload); // LuaM
+                        MergeMapping(variantExtracted, overwrite, changed, partial, null, upload); // SCM
                     }
                 }
 
@@ -602,7 +602,7 @@ public partial class PrototypeManager
         }
     }
 
-    // LuaM-start
+    // SCM-start
     // Uploads replace whole mappings. Keep their previous references, including inherited results.
     private sealed class PrototypeUpload(PrototypeUploadDiagnostics? diagnostics)
     {
@@ -648,7 +648,7 @@ public partial class PrototypeManager
             return false;
         }
     }
-    // LuaM-end
+    // SCM-end
 
     public void LoadString(string str, bool overwrite = false, Dictionary<Type, HashSet<string>>? changed = null, bool partial = false)
     {

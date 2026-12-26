@@ -9,7 +9,7 @@ using Robust.Shared.Physics;
 using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics;
-using Robust.Shared.Physics.Dynamics.Joints; // LuaM
+using Robust.Shared.Physics.Dynamics.Joints; // SCM
 using Robust.Shared.Physics.Systems;
 using Robust.UnitTesting.Server;
 
@@ -18,7 +18,7 @@ namespace Robust.UnitTesting.Shared.Physics;
 [TestFixture, TestOf(typeof(JointSystem))]
 internal sealed class Joints_Test
 {
-    // LuaM-start
+    // SCM-start
     [Test]
     public void JointBreakIsReportedOnceForTheOriginalJoint()
     {
@@ -74,7 +74,7 @@ internal sealed class Joints_Test
             });
         }
     }
-    // LuaM-end
+    // SCM-end
 
     [Test]
     public void JointsRelayTest()

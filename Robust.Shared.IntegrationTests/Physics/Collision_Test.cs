@@ -38,7 +38,7 @@ namespace Robust.UnitTesting.Shared.Physics;
 [TestFixture]
 internal sealed class Collision_Test
 {
-    // LuaM-start
+    // SCM-start
     [Test]
     public void LoneIslandReturnsScratchLists()
     {
@@ -101,7 +101,7 @@ internal sealed class Collision_Test
             };
         }
     }
-    // LuaM-end
+    // SCM-end
 
     [Test]
     public void TestHardCollidable()

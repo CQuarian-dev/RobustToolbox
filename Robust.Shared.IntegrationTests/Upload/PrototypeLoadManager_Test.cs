@@ -1,14 +1,14 @@
 using NUnit.Framework;
-using Robust.Shared.Audio; // LuaM
+using Robust.Shared.Audio; // SCM
 using Robust.Shared.IoC;
 using Robust.Shared.Localization;
-using Robust.Shared.Log; // LuaM
+using Robust.Shared.Log; // SCM
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Manager.Attributes;
 using Robust.Shared.Upload;
 using Robust.Shared.Utility;
-using Robust.UnitTesting.Pool; // LuaM
+using Robust.UnitTesting.Pool; // SCM
 
 namespace Robust.UnitTesting.Shared.Upload;
 
@@ -109,7 +109,7 @@ internal sealed class PrototypeLoadManager_Test : OurRobustUnitTest
     }
 }
 
-// LuaM-start
+// SCM-start
 [TestFixture]
 internal sealed class PackagedAudioUploadTest : RobustIntegrationTest
 {
@@ -300,7 +300,7 @@ internal sealed class PrototypeUploadRollbackTest : RobustIntegrationTest
         });
     }
 }
-// LuaM-end
+// SCM-end
 
 [Prototype]
 internal sealed partial class PrototypeUploadTestPrototype : IPrototype

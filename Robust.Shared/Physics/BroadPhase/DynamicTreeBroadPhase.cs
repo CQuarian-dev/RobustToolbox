@@ -127,7 +127,7 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
 
     public void QueryRay<TState>(ref TState state, DynamicTree<FixtureProxy>.RayQueryCallbackDelegate<TState> callback, in Ray ray, bool approx = false)
     {
-        // LuaM-start
+        // SCM-start
         QueryRay(ref state, callback, ray, approx, float.PositiveInfinity);
     }
 
@@ -147,7 +147,7 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
         _tree.RayCast(ref tuple, DelegateCache<TState>.RayQueryState, ray, maxLength);
         state = tuple.state;
     }
-    // LuaM-end
+    // SCM-end
 
     public void Rebuild(bool fullBuild)
     {

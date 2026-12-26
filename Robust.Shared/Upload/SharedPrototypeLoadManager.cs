@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics; // LuaM
+using System.Diagnostics; // SCM
 using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
@@ -40,7 +40,7 @@ public abstract partial class SharedPrototypeLoadManager : IGamePrototypeLoadMan
         TryLoadPrototypeData(message.PrototypeData);
     }
 
-    // LuaM-start
+    // SCM-start
     protected bool TryLoadPrototypeData(string data) => TryLoadPrototypeData(data, null);
 
     internal bool TryLoadPrototypeData(string data, PrototypeUploadDiagnostics? diagnostics)
@@ -106,7 +106,7 @@ public abstract partial class SharedPrototypeLoadManager : IGamePrototypeLoadMan
 
         return false;
     }
-    // LuaM-end
+    // SCM-end
 
     private void OnStartReplayRecording(MappingDataNode metadata, List<object> events)
     {

@@ -368,7 +368,7 @@ namespace Robust.Shared.Prototypes
             Dictionary<Type, HashSet<string>> modified,
             Dictionary<Type, HashSet<string>>? removed,
             bool throwOnFailure,
-            PrototypeUpload? upload = null) // LuaM
+            PrototypeUpload? upload = null) // SCM
         {
             var prototypeTypeOrder = modified.Keys.ToList();
             prototypeTypeOrder.Sort(SortPrototypesByPriority);
@@ -378,10 +378,10 @@ namespace Robust.Shared.Prototypes
             var toProcess = new HashSet<string>();
             var processQueue = new Queue<string>();
             var validationContext = throwOnFailure ? new YamlValidationContext(_serializationManager) : null;
-            // LuaM-start
+            // SCM-start
             // Do not retain components from rejected uploads in the startup cache.
             var loadContext = upload == null ? _prototypeLoadContext : new PrototypeLoadContext(_serializationManager);
-            // LuaM-end
+            // SCM-end
 
             foreach (var kind in prototypeTypeOrder)
             {
@@ -443,7 +443,7 @@ namespace Robust.Shared.Prototypes
                             if (nonPushedParent)
                                 continue;
 
-                            upload?.Remember(kindData.Results, id); // LuaM
+                            upload?.Remember(kindData.Results, id); // SCM
                             if (parents.Length == 1)
                             {
                                 kindData.Results[id] = _serializationManager.PushCompositionWithGenericNode(
@@ -467,7 +467,7 @@ namespace Robust.Shared.Prototypes
                         }
                         else
                         {
-                            upload?.Remember(kindData.Results, id); // LuaM
+                            upload?.Remember(kindData.Results, id); // SCM
                             kindData.Results[id] = kindData.RawResults[id];
                         }
                     }
@@ -482,8 +482,8 @@ namespace Robust.Shared.Prototypes
                         id,
                         kindData.Results[id],
                         SerializationHookContext.DontSkipHooks,
-                        throwOnFailure || upload != null, loadContext); // LuaM
-                    // LuaM-start
+                        throwOnFailure || upload != null, loadContext); // SCM
+                    // SCM-start
                     if (prototype == null)
                     {
                         // Reloading an abstract mapping does not remove a published instance on clients.
@@ -494,7 +494,7 @@ namespace Robust.Shared.Prototypes
                     }
 
                     modifiedInstances.Add(id, prototype);
-                    // LuaM-end
+                    // SCM-end
                 }
 
                 if (modifiedInstances.Count == 0)
@@ -504,7 +504,7 @@ namespace Robust.Shared.Prototypes
                 modifiedKinds.Add(kindData);
             }
 
-            // LuaM-start
+            // SCM-start
             var diagnostics = upload?.Diagnostics;
             if (diagnostics != null)
                 diagnostics.ReadMs = diagnostics.NextPhase();
@@ -538,7 +538,7 @@ namespace Robust.Shared.Prototypes
                 UpdateCategories();
             if (diagnostics != null)
                 diagnostics.CategoriesMs = diagnostics.NextPhase();
-            // LuaM-end
+            // SCM-end
 
             var modifiedTypes = new HashSet<Type>(byType.Keys);
             if (removed != null)
@@ -547,10 +547,10 @@ namespace Robust.Shared.Prototypes
             var ev = new PrototypesReloadedEventArgs(modifiedTypes, byType, removed);
             PrototypesReloaded?.Invoke(ev);
             _entMan.EventBus.RaiseEvent(EventSource.Local, ev);
-            // LuaM-start
+            // SCM-start
             if (diagnostics != null)
                 diagnostics.EventsMs = diagnostics.NextPhase();
-            // LuaM-end
+            // SCM-end
         }
 
         private void ValidatePrototype(
@@ -712,7 +712,7 @@ namespace Robust.Shared.Prototypes
             MappingDataNode mapping,
             SerializationHookContext hookCtx,
             bool throwOnReadFailure = false,
-            PrototypeLoadContext? loadContext = null) // LuaM
+            PrototypeLoadContext? loadContext = null) // SCM
         {
             if (mapping.TryGet<ValueDataNode>(AbstractDataFieldAttribute.Name, out var abstractNode) &&
                 abstractNode.AsBool())
@@ -720,7 +720,7 @@ namespace Robust.Shared.Prototypes
 
             try
             {
-                return (IPrototype)_serializationManager.Read(kind, mapping, hookCtx, loadContext ?? _prototypeLoadContext)!; // LuaM
+                return (IPrototype)_serializationManager.Read(kind, mapping, hookCtx, loadContext ?? _prototypeLoadContext)!; // SCM
             }
             catch (Exception e)
             {
@@ -1281,7 +1281,7 @@ namespace Robust.Shared.Prototypes
 
             private void FreezeDirect<T>()
             {
-                var dict = new Dictionary<string, T>(Instances.Count); // LuaM
+                var dict = new Dictionary<string, T>(Instances.Count); // SCM
                 foreach (var (id, instance) in Instances)
                 {
                     dict.Add(id, (T) instance);

@@ -9,12 +9,12 @@ using Robust.Shared.IoC;
 using Robust.Shared.Localization;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
-using Robust.Shared.Upload; // LuaM
+using Robust.Shared.Upload; // SCM
 using Robust.Shared.Utility;
 
 namespace Robust.UnitTesting.Shared.Localization
 {
-    // LuaM-start
+    // SCM-start
     [TestFixture]
     internal sealed class UploadLocalizationTests : RobustIntegrationTest
     {
@@ -64,7 +64,7 @@ namespace Robust.UnitTesting.Shared.Localization
             });
         }
     }
-    // LuaM-end
+    // SCM-end
 
     [TestFixture]
     internal sealed class LocalizationTests : OurRobustUnitTest

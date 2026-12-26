@@ -9,7 +9,7 @@ namespace Robust.Shared.Network.Transfer;
 
 internal abstract partial class BaseTransferManager
 {
-    // LuaM-start
+    // SCM-start
     // Keep the transfer identity so a worker's FailedNotConnected also wakes a blocked writer
     // on the next frame, even before Lidgren publishes the channel status to the main thread.
     private readonly Lock _waitingSendChannelLock = new();
@@ -60,8 +60,8 @@ internal abstract partial class BaseTransferManager
         await tcs.Task;
     }
 
-    // LuaM-end
+    // SCM-end
 
-    // LuaM - A closed transfer is an I/O failure handled by the resource sender.
+    // SCM - A closed transfer is an I/O failure handled by the resource sender.
     private sealed class NetChannelClosedException(string message) : System.IO.IOException(message);
 }

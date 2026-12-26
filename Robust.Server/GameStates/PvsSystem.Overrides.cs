@@ -1,4 +1,4 @@
-using System.Collections.Concurrent; // LuaM
+using System.Collections.Concurrent; // SCM
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -17,11 +17,11 @@ internal sealed partial class PvsSystem
 
     private readonly HashSet<EntityUid> _forceOverrideSet = new();
     private readonly HashSet<EntityUid> _globalOverrideSet = new();
-    private readonly HashSet<EntityUid> _globalOverrideExpandedSet = new(); // LuaM
-    private readonly ConcurrentQueue<EntityUid> _staleOverrides = new(); // LuaM
-    private readonly HashSet<EntityUid> _staleOverrideSet = new(); // LuaM
+    private readonly HashSet<EntityUid> _globalOverrideExpandedSet = new(); // SCM
+    private readonly ConcurrentQueue<EntityUid> _staleOverrides = new(); // SCM
+    private readonly HashSet<EntityUid> _staleOverrideSet = new(); // SCM
 
-    // LuaM-start
+    // SCM-start
     private void FlushStaleOverrides()
     {
         while (_staleOverrides.TryDequeue(out var uid))
@@ -35,7 +35,7 @@ internal sealed partial class PvsSystem
 
         _staleOverrideSet.Clear();
     }
-    // LuaM-end
+    // SCM-end
 
     private void AddAllOverrides(PvsSession session)
     {
@@ -85,11 +85,11 @@ internal sealed partial class PvsSystem
             RecursivelyAddOverride(session, uid, fromTick, addChildren: false, mask);
         }
 
-        // LuaM-start
+        // SCM-start
         // -- detail меряется от камеры, а она бывает далеко от тела: носимое игроком шлём всегда
         if (_detailDistance >= 0f && session.Session.AttachedEntity is { } attached)
             RecursivelyAddOverride(session, attached, fromTick, addChildren: true, session.VisMask);
-        // LuaM-end
+        // SCM-end
 
         if (!_pvsOverride.SessionForceSend.TryGetValue(session.Session, out var sessionForce))
             return;
@@ -135,7 +135,7 @@ internal sealed partial class PvsSystem
     {
         if (!_xformQuery.TryGetComponent(uid, out var xform))
         {
-            _staleOverrides.Enqueue(uid); // LuaM
+            _staleOverrides.Enqueue(uid); // SCM
             return false;
         }
 
@@ -194,10 +194,10 @@ internal sealed partial class PvsSystem
         _forceOverrideSet.Clear();
         foreach (var uid in _pvsOverride.ForceSend)
         {
-            if (!_xformQuery.HasComponent(uid)) // LuaM
+            if (!_xformQuery.HasComponent(uid)) // SCM
             {
-                _staleOverrides.Enqueue(uid); // LuaM
-                continue; // LuaM
+                _staleOverrides.Enqueue(uid); // SCM
+                continue; // SCM
             }
 
             CacheOverrideParents(uid, _cachedForceOverride, _forceOverrideSet, out _);
@@ -205,17 +205,17 @@ internal sealed partial class PvsSystem
 
         _cachedGlobalOverride.Clear();
         _globalOverrideSet.Clear();
-        _globalOverrideExpandedSet.Clear(); // LuaM
+        _globalOverrideExpandedSet.Clear(); // SCM
         foreach (var uid in _pvsOverride.GlobalOverride)
         {
-            if (!_xformQuery.HasComponent(uid)) // LuaM
+            if (!_xformQuery.HasComponent(uid)) // SCM
             {
-                _staleOverrides.Enqueue(uid); // LuaM
-                continue; // LuaM
+                _staleOverrides.Enqueue(uid); // SCM
+                continue; // SCM
             }
 
             CacheOverrideParents(uid, _cachedGlobalOverride, _globalOverrideSet, out var xform);
-            CacheOverrideChildren(uid, xform, _cachedGlobalOverride, _globalOverrideSet, _globalOverrideExpandedSet); // LuaM
+            CacheOverrideChildren(uid, xform, _cachedGlobalOverride, _globalOverrideSet, _globalOverrideExpandedSet); // SCM
         }
     }
 
@@ -227,8 +227,8 @@ internal sealed partial class PvsSystem
     {
         xform = _xformQuery.GetComponent(uid);
 
-        if (set.Contains(uid)) // LuaM
-            return true; // LuaM
+        if (set.Contains(uid)) // SCM
+            return true; // SCM
 
         if (xform.ParentUid != EntityUid.Invalid && !CacheOverrideParents(xform.ParentUid, list, set, out _))
             return false;
@@ -247,10 +247,10 @@ internal sealed partial class PvsSystem
         return true;
     }
 
-    private void CacheOverrideChildren(EntityUid uid, TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set, HashSet<EntityUid> expandedSet) // LuaM
+    private void CacheOverrideChildren(EntityUid uid, TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set, HashSet<EntityUid> expandedSet) // SCM
     {
-        if (!expandedSet.Add(uid)) // LuaM
-            return; // LuaM
+        if (!expandedSet.Add(uid)) // SCM
+            return; // SCM
 
         foreach (var child in xform._children)
         {
@@ -263,7 +263,7 @@ internal sealed partial class PvsSystem
             if (set.Add(child))
                 list.Add(new(child, _metaQuery.GetComponent(child)));
 
-            CacheOverrideChildren(child, childXform, list, set, expandedSet); // LuaM
+            CacheOverrideChildren(child, childXform, list, set, expandedSet); // SCM
         }
     }
 }

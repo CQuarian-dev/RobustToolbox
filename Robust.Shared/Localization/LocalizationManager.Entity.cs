@@ -45,11 +45,11 @@ namespace Robust.Shared.Localization
         // Flush caches conservatively on prototype/localization changes.
         private void OnPrototypesReloaded(PrototypesReloadedEventArgs args)
         {
-            // LuaM-start
+            // SCM-start
             // Categories supply editor suffixes even when no entity mapping changed.
             if (args.WasModified<EntityPrototype>() || args.WasModified<EntityCategoryPrototype>())
                 FlushEntityCache();
-            // LuaM-end
+            // SCM-end
         }
 
         private EntityLocData CalcEntityLoc(string prototypeId)

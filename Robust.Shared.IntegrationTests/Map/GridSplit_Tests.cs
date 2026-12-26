@@ -8,7 +8,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics.Components;
-using Robust.Server.Physics; // LuaM
+using Robust.Server.Physics; // SCM
 using Robust.Server.Physics.Components;
 using Robust.UnitTesting.Server;
 
@@ -80,7 +80,7 @@ internal sealed class GridSplit_Tests
         mapSystem.DeleteMap(mapId);
     }
 
-    // LuaM-start
+    // SCM-start
     [Test]
     public void SplitRecoversFromPostSplitHandlerException()
     {
@@ -134,7 +134,7 @@ internal sealed class GridSplit_Tests
         }
     }
 
-    // LuaM-end
+    // SCM-end
 
     [Test]
     public void CVarDisabledNoSplit()

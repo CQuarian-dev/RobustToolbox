@@ -3,8 +3,8 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Text; // LuaM
-using Stopwatch = System.Diagnostics.Stopwatch; // LuaM
+using System.Text; // SCM
+using Stopwatch = System.Diagnostics.Stopwatch; // SCM
 using Robust.Shared.Random;
 using Robust.Shared.Reflection;
 using Robust.Shared.Serialization.Manager;
@@ -814,7 +814,7 @@ public interface IPrototypeManager
     bool TryGetVariantCollection<T>(ProtoId<T> collectionMember, [NotNullWhen(true)] out List<ProtoId<T>>? collectionVariants) where T : class, IPrototype;
 }
 
-// LuaM-start
+// SCM-start
 // Only allocated for server uploads. IDs come from the normal parse, not a second YAML pass.
 internal sealed class PrototypeUploadDiagnostics
 {
@@ -856,17 +856,17 @@ internal sealed class PrototypeUploadDiagnostics
         return value.ReplaceLineEndings(" ").Replace('\t', ' ').Replace('\0', ' ');
     }
 }
-// LuaM-end
+// SCM-end
 
 internal interface IPrototypeManagerInternal : IPrototypeManager
 {
     event Action<DataNodeDocument>? LoadedData;
 
-    // LuaM-start
+    // SCM-start
     // False means no change was published. Failures after publication still throw.
     bool TryLoadUpload(string data, bool validate, [NotNullWhen(false)] out Exception? error,
         PrototypeUploadDiagnostics? diagnostics = null);
-    // LuaM-end
+    // SCM-end
 
     void ReloadPrototypesOrThrow(
         Dictionary<Type, HashSet<string>> modified,

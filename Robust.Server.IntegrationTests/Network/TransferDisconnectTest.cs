@@ -1,6 +1,6 @@
 /*
- * LuaCorp - This file is licensed under AGPLv3
- * Copyright (c) 2026 LuaCorp Contributors
+ * SCM - This file is licensed under AGPLv3
+ * Copyright (c) 2026 SCM Contributors
  * See AGPLv3.txt for details.
  */
 using System.Buffers;
@@ -18,7 +18,7 @@ using Robust.Shared.Profiling;
 
 namespace Robust.UnitTesting.Server.Network;
 
-// LuaM-start
+// SCM-start
 public sealed class TransferDisconnectTest : RobustIntegrationTest
 {
     [Test]
@@ -274,4 +274,4 @@ public sealed class TransferDisconnectTest : RobustIntegrationTest
         return channel;
     }
 }
-// LuaM-end
+// SCM-end

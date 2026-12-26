@@ -119,7 +119,7 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
         Clear(entity);
     }
 
-    // LuaM-start
+    // SCM-start
     internal void RemoveStale(EntityUid uid)
     {
         _hasOverride.Remove(uid);
@@ -137,7 +137,7 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
                 map.Remove(session);
         }
     }
-    // LuaM-end
+    // SCM-end
 
     private void Clear(EntityUid uid)
     {
@@ -167,8 +167,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddGlobalOverride(EntityUid uid)
     {
-        if (!Exists(uid)) // LuaM
-            return; // LuaM
+        if (!Exists(uid)) // SCM
+            return; // SCM
 
         base.AddGlobalOverride(uid);
 
@@ -198,8 +198,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </remarks>
     public void AddForceSend(EntityUid uid)
     {
-        if (!Exists(uid)) // LuaM
-            return; // LuaM
+        if (!Exists(uid)) // SCM
+            return; // SCM
 
         if (ForceSend.Add(uid))
             _hasOverride.Add(uid);
@@ -247,8 +247,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </remarks>
     public void AddForceSend(EntityUid uid, ICommonSession session)
     {
-        if (!Exists(uid)) // LuaM
-            return; // LuaM
+        if (!Exists(uid)) // SCM
+            return; // SCM
 
         if (SessionForceSend.GetOrNew(session).Add(uid))
             _hasOverride.Add(uid);
@@ -276,8 +276,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddSessionOverride(EntityUid uid, ICommonSession session)
     {
-        if (!Exists(uid)) // LuaM
-            return; // LuaM
+        if (!Exists(uid)) // SCM
+            return; // SCM
 
         base.AddSessionOverride(uid, session);
 
@@ -309,8 +309,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddSessionOverrides(EntityUid uid, Filter filter)
     {
-        if (!Exists(uid)) // LuaM
-            return; // LuaM
+        if (!Exists(uid)) // SCM
+            return; // SCM
 
         _hasOverride.Add(uid);
         base.AddSessionOverrides(uid, filter);

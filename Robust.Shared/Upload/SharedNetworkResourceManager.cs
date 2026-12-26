@@ -118,7 +118,7 @@ public abstract partial class SharedNetworkResourceManager : IDisposable, IPostI
 
         await foreach (var (relative, data) in ReadTransferStream(stream).ConfigureAwait(false))
         {
-            if (relative.Filename.EndsWith(".ftl", StringComparison.OrdinalIgnoreCase)) // LuaM
+            if (relative.Filename.EndsWith(".ftl", StringComparison.OrdinalIgnoreCase)) // SCM
                 anyLoc = true;
 
             Sawmill.Verbose($"Storing uploaded file: {relative} ({ByteHelpers.FormatBytes(data.Length)})");

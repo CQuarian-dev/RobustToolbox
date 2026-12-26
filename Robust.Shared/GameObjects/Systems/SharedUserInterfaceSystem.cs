@@ -1192,12 +1192,12 @@ public abstract partial class SharedUserInterfaceSystem : EntitySystem
             }
         }
 
-        // LuaM-start
+        // SCM-start
         for (var i = 0; i < _rangeJob.ActorRanges.Count; i++)
         {
             _rangeJob.Execute(i);
         }
-        // LuaM-end
+        // SCM-end
 
         foreach (var data in _rangeJob.ActorRanges)
         {

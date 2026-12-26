@@ -717,9 +717,9 @@ namespace Robust.Server
 
         private void Input(FrameEventArgs args)
         {
-            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("input", _time.CurTick); // LuaM
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("input", _time.CurTick); // SCM
             using var _ = TickUsage.WithLabels("Inputs").NewTimer();
-            // LuaM-start
+            // SCM-start
             using (_prof.Group("Input console"))
                 _systemConsole.UpdateInput();
 
@@ -734,12 +734,12 @@ namespace Robust.Server
 
             using (_prof.Group("Input post engine"))
                 _modLoader.BroadcastUpdate(ModUpdateLevel.InputPostEngine, args);
-            // LuaM-end
+            // SCM-end
         }
 
         private void Update(FrameEventArgs frameEventArgs)
         {
-            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("tick", _time.CurTick); // LuaM
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("tick", _time.CurTick); // SCM
             ServerCurTick.Set(_time.CurTick.Value);
             ServerCurTime.Set(_time.CurTime.TotalSeconds);
 
@@ -751,22 +751,22 @@ namespace Robust.Server
             }
 
             using (TickUsage.WithLabels("NetworkedCVar").NewTimer())
-            using (_prof.Group("Server CVars")) // LuaM
+            using (_prof.Group("Server CVars")) // SCM
             {
                 _config.TickProcessMessages();
             }
 
             using (TickUsage.WithLabels("Timers").NewTimer())
             {
-                using (_prof.Group("Server commands")) // LuaM
+                using (_prof.Group("Server commands")) // SCM
                     _consoleHost.CommandBufferExecute();
-                using (_prof.Group("Server timers")) // LuaM
+                using (_prof.Group("Server timers")) // SCM
                     _timerManager.UpdateTimers(frameEventArgs);
             }
 
             using (TickUsage.WithLabels("AsyncTasks").NewTimer())
             {
-                using (_prof.Group("Server tasks")) // LuaM
+                using (_prof.Group("Server tasks")) // SCM
                     _taskManager.ProcessPendingTasks();
             }
 
@@ -774,21 +774,21 @@ namespace Robust.Server
             _entityManager.TickUpdate(frameEventArgs.DeltaSeconds, noPredictions: false, TickUsage);
 
             using (TickUsage.WithLabels("PostEngine").NewTimer())
-            using (_prof.Group("Server PostEngine")) // LuaM
+            using (_prof.Group("Server PostEngine")) // SCM
             {
                 _modLoader.BroadcastUpdate(ModUpdateLevel.PostEngine, frameEventArgs);
             }
 
             using (TickUsage.WithLabels("GameState").NewTimer())
             {
-                using (_prof.Group("Server state")) // LuaM
+                using (_prof.Group("Server state")) // SCM
                     _stateManager.SendGameStateUpdate();
             }
         }
 
         private void FrameUpdate(FrameEventArgs frameEventArgs)
         {
-            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("frame", _time.CurTick); // LuaM
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("frame", _time.CurTick); // SCM
             ServerUpTime.Set(_uptimeStopwatch.Elapsed.TotalSeconds);
 
             _modLoader.BroadcastUpdate(ModUpdateLevel.FramePreEngine, frameEventArgs);

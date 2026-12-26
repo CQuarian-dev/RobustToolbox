@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Stopwatch = System.Diagnostics.Stopwatch; // LuaM
+using Stopwatch = System.Diagnostics.Stopwatch; // SCM
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net;
@@ -267,7 +267,7 @@ namespace Robust.Shared.Network
             SynchronizeNetTime();
 
             IsServer = isServer;
-            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // LuaM
+            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // SCM
 
             _config.OnValueChanged(CVars.NetLidgrenLogWarning, LidgrenLogWarningChanged);
             _config.OnValueChanged(CVars.NetLidgrenLogError, LidgrenLogErrorChanged);
@@ -623,7 +623,7 @@ namespace Robust.Shared.Network
             _initialized = false;
         }
 
-        // LuaM-start
+        // SCM-start
         // One sample per ProcessPackets call. Keep raw timestamps and types only, never packet contents.
         internal struct PacketTimings
         {
@@ -665,15 +665,15 @@ namespace Robust.Shared.Network
                             $"slowest={name} index={_index} max={Ms(_max):F2} ms handler={Ms(_maxHandler):F2} ms");
             }
         }
-        // LuaM-end
+        // SCM-end
 
         public void ProcessPackets()
         {
-            // LuaM-start
+            // SCM-start
             var timings = new PacketTimings();
             var batchStart = IsServer ? Stopwatch.GetTimestamp() : 0;
             var initialPause = IsServer ? GC.GetTotalPauseDuration() : default;
-            // LuaM-end
+            // SCM-end
             var sentMessages = 0L;
             var recvMessages = 0L;
             var sentBytes = 0L;
@@ -698,13 +698,13 @@ namespace Robust.Shared.Network
                 while ((msg = peer.Peer.ReadMessage()) != null)
                 {
                     countProcessed += 1;
-                    // LuaM-start
+                    // SCM-start
                     var start = IsServer ? Stopwatch.GetTimestamp() : 0;
                     var kind = msg.MessageType;
                     Type? type = null;
                     long handlerStart = 0;
-                    // LuaM-end
-                    switch (kind) // LuaM
+                    // SCM-end
+                    switch (kind) // SCM
                     {
                         case NetIncomingMessageType.VerboseDebugMessage:
                             _logger.Debug("{PeerAddress}: {Message}", peer.Peer.Configuration.LocalAddress,
@@ -727,18 +727,18 @@ namespace Robust.Shared.Network
                             break;
 
                         case NetIncomingMessageType.ConnectionApproval:
-                            handlerStart = start; // LuaM
+                            handlerStart = start; // SCM
                             HandleApproval(msg);
                             recycle = false;
                             break;
 
                         case NetIncomingMessageType.Data:
                             countDataProcessed += 1;
-                            recycle = DispatchNetMessage(msg, out type, out handlerStart); // LuaM
+                            recycle = DispatchNetMessage(msg, out type, out handlerStart); // SCM
                             break;
 
                         case NetIncomingMessageType.StatusChanged:
-                            handlerStart = start; // LuaM
+                            handlerStart = start; // SCM
                             HandleStatusChanged(peer, msg);
                             break;
 
@@ -750,10 +750,10 @@ namespace Robust.Shared.Network
                             break;
                     }
 
-                    // LuaM-start
+                    // SCM-start
                     if (IsServer)
                         timings.Record(countProcessed, kind, type, start, handlerStart, Stopwatch.GetTimestamp());
-                    // LuaM-end
+                    // SCM-end
 
                     if (recycle)
                     {
@@ -802,10 +802,10 @@ namespace Robust.Shared.Network
             _prof.WriteValue("Count Processed", countProcessed);
             _prof.WriteValue("Count Data Processed", countDataProcessed);
 
-            // LuaM-start
+            // SCM-start
             if (IsServer)
                 timings.Report(_logger, _timing.CurTick, countProcessed, Stopwatch.GetElapsedTime(batchStart), initialPause);
-            // LuaM-end
+            // SCM-end
 
             /*
             MessagesUnsentMetrics.Set(unsent);
@@ -992,7 +992,7 @@ namespace Robust.Shared.Network
             {
                 _awaitingStatusChange.Remove(sender);
                 resume.Item1.Dispose();
-                resume.Item2.TrySetResult(reason); // LuaM
+                resume.Item2.TrySetResult(reason); // SCM
                 return;
             }
 
@@ -1103,12 +1103,12 @@ namespace Robust.Shared.Network
             channel.Disconnect(reason);
         }
 
-        // LuaM-start
+        // SCM-start
         private bool DispatchNetMessage(NetIncomingMessage msg, out Type? type, out long handlerStart)
         {
             type = null;
             handlerStart = 0;
-            // LuaM-end
+            // SCM-end
             DebugTools.Assert(msg.SenderConnection != null);
 
             var peer = msg.SenderConnection.Peer;
@@ -1141,7 +1141,7 @@ namespace Robust.Shared.Network
                 var (cancel, tcs) = info;
                 _awaitingData.Remove(msg.SenderConnection);
                 cancel.Dispose();
-                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // LuaM
+                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // SCM
                 tcs.TrySetResult(msg);
                 return false;
             }
@@ -1200,7 +1200,7 @@ namespace Robust.Shared.Network
                 return true;
             }
 
-            type = entry.Type; // LuaM
+            type = entry.Type; // SCM
 
             var instance = (NetMessage) Activator.CreateInstance(type)!;
             instance.MsgChannel = channel;
@@ -1236,7 +1236,7 @@ namespace Robust.Shared.Network
 
             try
             {
-                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // LuaM
+                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // SCM
                 entry.Callback!.Invoke(instance);
             }
             catch (Exception e)

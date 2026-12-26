@@ -1,10 +1,10 @@
 /*
- * LuaCorp - This file is licensed under AGPLv3
- * Copyright (c) 2026 LuaCorp Contributors
+ * SCM - This file is licensed under AGPLv3
+ * Copyright (c) 2026 SCM Contributors
  * See AGPLv3.txt for details.
  */
 
-// LuaM
+// SCM
 using System.Net;
 using NUnit.Framework;
 using Robust.Shared.Network;
