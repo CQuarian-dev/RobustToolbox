@@ -59,7 +59,6 @@ public sealed partial class ParserContext
 
     public readonly string Input;
     public int MaxIndex { get; }
-    internal int CommandDepth; // SCM
 
     public int Index { get; private set; }
 
@@ -78,6 +77,7 @@ public sealed partial class ParserContext
         MaxIndex = input.Length - 1;
         VariableParser = parser;
         Session = session;
+        _limits = new ParseLimitState();
     }
 
     public ParserContext(string input, ToolshedManager toolshed) : this(input, toolshed, toolshed.DefaultEnvironment, IVariableParser.Empty, null)
@@ -98,7 +98,7 @@ public sealed partial class ParserContext
         MaxIndex = Math.Min(parserContext.MaxIndex, Index + sliceSize - 1);
         VariableParser = parserContext.VariableParser;
         Session = parserContext.Session;
-        CommandDepth = parserContext.CommandDepth; // SCM
+        _limits = parserContext._limits;
     }
 
     public bool EatMatch(char c) => EatMatch(new Rune(c));

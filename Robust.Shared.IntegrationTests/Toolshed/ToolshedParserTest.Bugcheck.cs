@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using Robust.Shared.Toolshed.Syntax;
 using Robust.Shared.Toolshed.TypeParsers;
@@ -16,24 +17,35 @@ internal sealed partial class ToolshedParserTest
     {
         await Server.WaitAssertion(() =>
         {
-            const int nearLimit = ParsedCommand.MaxCommandDepth - 1;
-            var parser = new ParserContext("i 1 + { i 2 }", Toolshed) { CommandDepth = nearLimit };
-            Assert.That(CommandRun.TryParse(parser, null, null, out _), Is.False);
-            Assert.That(parser.Error, Is.TypeOf<ParsedCommand.CommandNestingError>());
-            Assert.That(parser.CommandDepth, Is.EqualTo(nearLimit));
-
-            var completion = new ParserContext("i 1 + { i 2 }", Toolshed)
+            ParserContext NearLimit(string input, bool completions = false)
             {
-                GenerateCompletions = true,
-                CommandDepth = nearLimit
-            };
+                var context = new ParserContext(input, Toolshed) { GenerateCompletions = completions };
+                for (var i = 1; i < ParserContext.MaxNestingDepth; i++)
+                    Assert.That(context.TryEnterNested(), Is.True);
+                return context;
+            }
+
+            static void AssertOneLevelLeft(ParserContext context)
+            {
+                Assert.That(context.TryEnterNested(), Is.True);
+                Assert.That(context.TryEnterNested(), Is.False);
+                for (var i = 0; i < ParserContext.MaxNestingDepth; i++)
+                    context.ExitNested();
+            }
+
+            var parser = NearLimit("i 1 + { i 2 }");
+            Assert.That(CommandRun.TryParse(parser, null, null, out _), Is.False);
+            Assert.That(parser.Error, Is.TypeOf<ParseNestingTooDeepError>());
+            AssertOneLevelLeft(parser);
+
+            var completion = NearLimit("i 1 + { i 2 }", completions: true);
             Assert.That(CommandRun.TryParse(completion, null, null, out _), Is.False);
             Assert.That(completion.Completions, Is.Null);
-            Assert.That(completion.CommandDepth, Is.EqualTo(nearLimit));
+            AssertOneLevelLeft(completion);
 
-            var flat = new ParserContext("i 1 + 2", Toolshed) { CommandDepth = nearLimit };
+            var flat = NearLimit("i 1 + 2");
             Assert.That(CommandRun.TryParse(flat, null, null, out _), Is.True);
-            Assert.That(flat.CommandDepth, Is.EqualTo(nearLimit));
+            AssertOneLevelLeft(flat);
             AssertResult("i 1 + { i 2 }", 3);
         });
     }
@@ -55,4 +67,61 @@ internal sealed partial class ToolshedParserTest
             ParseError<InvalidColor>("val Color 180deg");
         });
     }
+
+    // Deeply nested generic types recursed without limit
+    [Test, TestOf(typeof(TypeTypeParser))]
+    public async Task Bug_DeepGenericType_StackOverflow()
+    {
+        const int depth = 10_000;
+        var cmd = $"val {Repeat("List<", depth)}int{Repeat(">", depth)} []";
+
+        await Server.WaitAssertion(() =>
+        {
+            ParseError<ParseNestingTooDeepError>(cmd);
+            Assert.DoesNotThrow(() => GetCompletions(cmd));
+        });
+    }
+
+    // Deeply nested blocks recursed without limit
+    [Test, TestOf(typeof(ParserContext))]
+    public async Task Bug_DeepBlocks_StackOverflow()
+    {
+        const int depth = 10_000;
+        var cmd = $"{Repeat("i { ", depth)}i 1{Repeat(" }", depth)}";
+
+        await Server.WaitAssertion(() =>
+        {
+            ParseError<ParseNestingTooDeepError>(cmd);
+            Assert.DoesNotThrow(() => GetCompletions(cmd));
+            Assert.DoesNotThrow(() => GetCompletions(Repeat("i { ", depth)));
+        });
+    }
+
+    [Test, TestOf(typeof(MapBlockOutputParser))]
+    public async Task Bug_NestedMaps_ExponentialParse()
+    {
+        const int depth = 40;
+        var cmd = $"i 1 iota{Repeat(" map { iota", depth)}{Repeat(" }", depth)}";
+
+        await Server.WaitAssertion(() =>
+        {
+            ParseError<ParseTooComplexError>(cmd);
+            Assert.DoesNotThrow(() => GetCompletions(cmd));
+            Assert.DoesNotThrow(() => GetCompletions($"i 1 iota{Repeat(" map { iota", depth)}"));
+        });
+    }
+
+    // Reasonable nesting must still parse fine
+    [Test, TestOf(typeof(ParserContext))]
+    public async Task NestingWithinLimits()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            ParseCommand("val List<List<List<int>>> [[[1]]]");
+            AssertResult($"{Repeat("i { ", 16)}i 1{Repeat(" }", 16)}", 1);
+            ParseCommand($"i 1 iota{Repeat(" map { iota", 6)}{Repeat(" }", 6)}");
+        });
+    }
+
+    private static string Repeat(string s, int count) => string.Concat(Enumerable.Repeat(s, count));
 }

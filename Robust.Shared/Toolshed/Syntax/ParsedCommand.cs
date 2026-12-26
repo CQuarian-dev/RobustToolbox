@@ -26,39 +26,27 @@ public sealed class ParsedCommand
 
     internal readonly ConcreteCommandMethod Method;
 
-    // SCM-start
-    internal const int MaxCommandDepth = 32;
-
-    internal sealed class CommandNestingError : ConError
-    {
-        public override FormattedMessage DescribeInner() =>
-            FormattedMessage.FromUnformatted("Command nesting limit exceeded.");
-    }
-
     public static bool TryParse(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
     {
-        if (ctx.CommandDepth >= MaxCommandDepth)
+        // Every recursive parse cycle (blocks, nested command runs, etc.) passes through here hopefully
+        if (!ctx.TryEnterNested())
         {
             result = null;
-            if (!ctx.GenerateCompletions)
-                ctx.Error = new CommandNestingError();
             return false;
         }
 
-        ctx.CommandDepth++;
         try
         {
-            return TryParseCore(ctx, piped, out result);
+            return TryParseInner(ctx, piped, out result);
         }
         finally
         {
-            ctx.CommandDepth--;
+            ctx.ExitNested();
         }
     }
 
-    private static bool TryParseCore(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
+    private static bool TryParseInner(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
     {
-        // SCM-end
         var checkpoint = ctx.Save();
         var oldBundle = ctx.Bundle;
         DebugTools.AssertNull(ctx.Error);
