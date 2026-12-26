@@ -27,7 +27,7 @@ namespace Robust.Shared.Network
         public Func<string, Task<NetUserId?>>? AssignUserIdCallback { get; set; }
         public IServerNetManager.NetApprovalDelegate? HandleApprovalCallback { get; set; }
 
-        // LuaM-start - server-only admission before authentication and guest ID allocation.
+        // SCM-start - server-only admission before authentication and guest ID allocation.
         public delegate NetDenyReason? IdentityFilter(NetUserData user, LoginType type);
         public delegate NetDenyReason? LoginFilter(IPAddress address, ref string requestedName, out IdentityFilter? verify);
         public LoginFilter? FilterLogin { get; set; }
@@ -47,7 +47,7 @@ namespace Robust.Shared.Network
                 message.Values[key] = value;
             return message.Encode();
         }
-        // LuaM-end
+        // SCM-end
 
         private void SAGenerateKeys()
         {
@@ -69,13 +69,13 @@ namespace Robust.Shared.Network
                 msgLogin.ReadFromBuffer(incPacket, _serializer);
 
                 var ip = connection.RemoteEndPoint.Address;
-                // LuaM-start
+                // SCM-start
                 if (CheckLogin(ip, ref msgLogin.UserName, out var verifyIdentity) is { } denial)
                 {
                     connection.Disconnect(denial);
                     return;
                 }
-                // LuaM-end
+                // SCM-end
 
                 var isLocal = IPAddress.IsLoopback(ip) && _config.GetCVar(CVars.AuthAllowLocal);
                 var canAuth = msgLogin.CanAuth;
@@ -270,13 +270,13 @@ namespace Robust.Shared.Network
                     $"{connection.RemoteEndPoint}: Raising Connecting event");
 
                 var endPoint = connection.RemoteEndPoint;
-                // LuaM-start - validate the resolved identity before content runs its database checks.
+                // SCM-start - validate the resolved identity before content runs its database checks.
                 if (verifyIdentity?.Invoke(userData, type) is { } rejected)
                 {
                     connection.Disconnect(EncodeDenial(rejected));
                     return;
                 }
-                // LuaM-end
+                // SCM-end
                 var connect = await OnConnecting(endPoint, userData, type);
                 if (connect.DenyReasonData is { } deny)
                 {

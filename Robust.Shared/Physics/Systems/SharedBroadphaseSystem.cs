@@ -28,7 +28,7 @@ namespace Robust.Shared.Physics.Systems
         private EntityQuery<BroadphaseComponent> _broadphaseQuery;
         private EntityQuery<FixturesComponent> _fixturesQuery;
         private readonly List<EntityUid> _bodilessGrids = new();
-        private readonly HashSet<EntityUid> _reportedBodilessGrids = new(); // LuaM
+        private readonly HashSet<EntityUid> _reportedBodilessGrids = new(); // SCM
         private EntityQuery<MapGridComponent> _gridQuery;
         private EntityQuery<PhysicsComponent> _physicsQuery;
         private EntityQuery<TransformComponent> _xformQuery;
@@ -170,7 +170,7 @@ namespace Robust.Shared.Physics.Systems
             {
                 movedGrids.Remove(uid);
 
-                if (_reportedBodilessGrids.Add(uid)) // LuaM
+                if (_reportedBodilessGrids.Add(uid)) // SCM
                     Log.Error($"Moved grid {ToPrettyString(uid)} has no physics body or fixtures; skipping its contacts.");
             }
 

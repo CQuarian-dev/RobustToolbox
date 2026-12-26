@@ -2,7 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.IO; // LuaM
+using System.IO; // SCM
 using System.Linq;
 using Robust.Server.Console;
 using Robust.Server.Player;
@@ -137,7 +137,7 @@ public sealed partial class NetworkResourceManager : SharedNetworkResourceManage
         return true;
     }
 
-    // LuaM-start
+    // SCM-start
     private async void SendToPlayer(INetChannel channel, List<(ResPath Relative, byte[] Data)> files, int ack = 0)
     {
         // -- игрок с упавшим сокетом передачи остаётся на сервере, а исключение из async void никто не поймает
@@ -160,5 +160,5 @@ public sealed partial class NetworkResourceManager : SharedNetworkResourceManage
             Sawmill.Warning($"Could not send uploaded files to {channel}: {e.Message}");
         }
     }
-    // LuaM-end
+    // SCM-end
 }

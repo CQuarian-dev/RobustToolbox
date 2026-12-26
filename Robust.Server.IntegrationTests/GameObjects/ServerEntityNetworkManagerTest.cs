@@ -1,8 +1,8 @@
-// LuaM-start
+// SCM-start
 using System.Reflection;
 using Robust.Server.Player;
 using Robust.Shared.Player;
-// LuaM-end
+// SCM-end
 using Moq;
 using NUnit.Framework;
 using Robust.Server.GameObjects;
@@ -16,7 +16,7 @@ namespace Robust.Server.IntegrationTests.GameObjects
 {
     internal sealed class ServerEntityNetworkManagerTest
     {
-        // LuaM-start
+        // SCM-start
         /* LuaCorp - Session readiness regression tests - Reject premature and stale entity messages.
         This code is licensed under AGPLv3. See AGPLv3.txt */
         [TestCase(false, 0u)]
@@ -114,7 +114,7 @@ namespace Robust.Server.IntegrationTests.GameObjects
         }
 
         private sealed class SessionTestEvent : EntityEventArgs;
-        // LuaM-end
+        // SCM-end
 
         [Test]
         public void TestMessageSort()

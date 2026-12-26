@@ -29,7 +29,7 @@ public sealed partial class MapLoaderSystem : EntitySystem
     [Dependency] private SharedTransformSystem _xform = default!;
     [Dependency] private IDependencyCollection _dependency = default!;
 
-    [Dependency] private Profiling.ProfManager _loadProfiler = default!; // LuaM
+    [Dependency] private Profiling.ProfManager _loadProfiler = default!; // SCM
     private Stopwatch _stopwatch = new();
 
     private EntityQuery<MapComponent> _mapQuery;
@@ -84,7 +84,7 @@ public sealed partial class MapLoaderSystem : EntitySystem
     {
         data = null;
 
-        using var readProfile = _loadProfiler.Group("Map load: read"); // LuaM
+        using var readProfile = _loadProfiler.Group("Map load: read"); // SCM
         _stopwatch.Restart();
 
         using var textReader = reader;

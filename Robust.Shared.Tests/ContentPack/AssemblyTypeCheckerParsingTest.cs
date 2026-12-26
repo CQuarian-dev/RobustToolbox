@@ -10,7 +10,7 @@ namespace Robust.Shared.Tests.ContentPack
     [TestFixture]
     internal sealed class AssemblyTypeCheckerParsingTest
     {
-        // LuaM-start
+        // SCM-start
         [Test]
         public void UriAllowsUseButBlocksInheritance()
         {
@@ -23,7 +23,7 @@ namespace Robust.Shared.Tests.ContentPack
             Assert.That(bool.Parse(uri["All"].ToString()), Is.True);
             Assert.That(uri["Inherit"].ToString(), Is.EqualTo("Block"));
         }
-        // LuaM-end
+        // SCM-end
 
         [Test]
         public void TestMethod()

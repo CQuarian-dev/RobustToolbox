@@ -4,7 +4,7 @@
  * See AGPLv3.txt for details.
  */
 
-// LuaM
+// SCM
 using System.Net;
 using NUnit.Framework;
 using Robust.Shared.Network;

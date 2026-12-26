@@ -441,11 +441,11 @@ namespace Robust.Shared.GameObjects
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
             var compSubs = _eventSubs[compType.Value];
-            if (compSubs.Count == 0) // LuaM
-                return; // LuaM
+            if (compSubs.Count == 0) // SCM
+                return; // SCM
 
-            UnshareEventIndices(eventTable); // LuaM
-            UnshareLinks(eventTable); // LuaM
+            UnshareEventIndices(eventTable); // SCM
+            UnshareLinks(eventTable); // SCM
 
             foreach (var evType in compSubs.Keys)
             {
@@ -466,7 +466,7 @@ namespace Robust.Shared.GameObjects
 
                 // Set it up
                 entry.Component = compType;
-                eventTable.Instances[entryIdx] = component; // LuaM
+                eventTable.Instances[entryIdx] = component; // SCM
                 entry.Next = exists ? indices.Start : -1;
 
                 // Assign new list entry to EventIndices dictionary.
@@ -489,11 +489,11 @@ namespace Robust.Shared.GameObjects
 
             table.Free = oldArray.Length;
             table.ComponentLists = newArray;
-            Array.Resize(ref table.Instances, newSize); // LuaM
-            table.SharedLinks = false; // LuaM
+            Array.Resize(ref table.Instances, newSize); // SCM
+            table.SharedLinks = false; // SCM
         }
 
-        // LuaM-start
+        // SCM-start
         internal void TrimEventTable(EntityUid euid)
         {
             if (!_entEventTables.TryGetValue(euid, out var table))
@@ -633,7 +633,7 @@ namespace Robust.Shared.GameObjects
                 return hash;
             }
         }
-        // LuaM-end
+        // SCM-end
 
         private static void InitEventTableFreeList(Span<EventTableListEntry> entries, int end, int start)
         {
@@ -652,11 +652,11 @@ namespace Robust.Shared.GameObjects
             var eventTable = _entEventTables[euid];
             eventTable.Version++;
             var compSubs = _eventSubs[compType.Value];
-            if (compSubs.Count == 0) // LuaM
-                return; // LuaM
+            if (compSubs.Count == 0) // SCM
+                return; // SCM
 
-            UnshareEventIndices(eventTable); // LuaM
-            UnshareLinks(eventTable); // LuaM
+            UnshareEventIndices(eventTable); // SCM
+            UnshareLinks(eventTable); // SCM
 
             foreach (var evType in compSubs.Keys)
             {
@@ -694,7 +694,7 @@ namespace Robust.Shared.GameObjects
                 }
 
                 // Push entry back onto free list.
-                eventTable.Instances[entryIdx] = null; // LuaM
+                eventTable.Instances[entryIdx] = null; // SCM
                 entry.Next = eventTable.Free;
                 eventTable.Free = entryIdx;
             }
@@ -719,7 +719,7 @@ namespace Robust.Shared.GameObjects
             if (indices.Count == 1)
             {
                 ref var entry = ref eventTable.ComponentLists[indices.Start];
-                var comp = eventTable.Instances[indices.Start]!; // LuaM
+                var comp = eventTable.Instances[indices.Start]!; // SCM
                 var compIdx = entry.Component;
                 var compSubs = _eventSubs[compIdx.Value];
 
@@ -768,7 +768,7 @@ namespace Robust.Shared.GameObjects
                     // If we haven't degenned then just use the indexed component.
                     if (!fallback && eventTable.Version == version)
                     {
-                        comp = eventTable.Instances[entry]!; // LuaM
+                        comp = eventTable.Instances[entry]!; // SCM
                     }
                     // Debug mode do NOT change components during eventbus, however still need it work in release (even if slow).
                     else
@@ -816,7 +816,7 @@ namespace Robust.Shared.GameObjects
                 var entryIdx = idx;
                 ref var entry = ref eventTable.ComponentLists[idx];
                 idx = entry.Next;
-                var comp = eventTable.Instances[entryIdx]!; // LuaM
+                var comp = eventTable.Instances[entryIdx]!; // SCM
                 var compIdx = entry.Component;
                 var compSubs = _eventSubs[compIdx.Value];
                 var reg = compSubs[eventType];
@@ -832,7 +832,7 @@ namespace Robust.Shared.GameObjects
                         }
                         else
                         {
-                            dispatchComp = eventTable.Instances[entryIdx]!; // LuaM
+                            dispatchComp = eventTable.Instances[entryIdx]!; // SCM
                         }
 
                         if (dispatchComp.Deleted)
@@ -861,8 +861,8 @@ namespace Robust.Shared.GameObjects
             _subscriptionLock = false;
             _eventDataUnfrozen.Clear();
             _entEventTables.Clear();
-            _sharedEventIndices.Clear(); // LuaM
-            _sharedLinks.Clear(); // LuaM
+            _sharedEventIndices.Clear(); // SCM
+            _sharedLinks.Clear(); // SCM
             _inverseEventSubscriptions.Clear();
             _compEventSubs = default!;
             _eventSubs = default!;
@@ -913,16 +913,16 @@ namespace Robust.Shared.GameObjects
             // Free contains the first free linked list node, or -1 if there is none.
             // Free nodes form their own linked list.
             // ComponentList is the actual region of memory containing linked list nodes.
-            public Dictionary<Type, (int Start, int Count)> EventIndices = new(); // LuaM
-            public bool SharedIndices; // LuaM
+            public Dictionary<Type, (int Start, int Count)> EventIndices = new(); // SCM
+            public bool SharedIndices; // SCM
             public int Free;
             public int Version;
 #if DEBUG
             public int DirectedDispatchDepth;
 #endif
             public EventTableListEntry[] ComponentLists = new EventTableListEntry[InitialListSize];
-            public IComponent?[] Instances = new IComponent?[InitialListSize]; // LuaM
-            public bool SharedLinks; // LuaM
+            public IComponent?[] Instances = new IComponent?[InitialListSize]; // SCM
+            public bool SharedLinks; // SCM
 
             public EventTable()
             {

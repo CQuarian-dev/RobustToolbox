@@ -1028,7 +1028,7 @@ namespace Robust.Shared.Physics
 	        // warning: node pointer can change after allocation
 	        var nodes = _nodes;
 	        node.Parent = oldParent;
-            // LuaM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
+            // SCM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
 
 	        if (oldParent != Proxy.Free)
 	        {
@@ -1058,7 +1058,7 @@ namespace Robust.Shared.Physics
 	        }
 
 	        // Stage 3: walk back up the tree fixing heights and AABBs
-            var index = newParent; // LuaM
+            var index = newParent; // SCM
 	        while (index != Proxy.Free)
             {
                 ref var indexNode = ref nodes[index];

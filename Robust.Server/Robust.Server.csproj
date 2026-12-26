@@ -37,7 +37,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
     <PackageReference Include="YamlDotNet" />
 
-    <!-- LuaM: .NET 10 supplies System.Text.Json. Keep the remaining package pins. -->
+    <!-- SCM: .NET 10 supplies System.Text.Json. Keep the remaining package pins. -->
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Tracy-CSharp" />
   </ItemGroup>

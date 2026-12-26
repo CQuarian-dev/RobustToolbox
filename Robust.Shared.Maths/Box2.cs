@@ -375,7 +375,7 @@ namespace Robust.Shared.Maths
             var rightTop = Vector2.Max(ourRightTop, otherRightTop);
 
             if (leftBottom.X <= rightTop.X && leftBottom.Y <= rightTop.Y)
-                return new Box2(leftBottom, rightTop); // LuaM: Keep both axes together after validating the union.
+                return new Box2(leftBottom, rightTop); // SCM: Keep both axes together after validating the union.
 
             return new Box2();
         }
@@ -562,10 +562,10 @@ namespace Robust.Shared.Maths
         [Pure]
         public static float UnionPerimeter(in Box2 a, in Box2 b)
         {
-            // LuaM-start: compute both extents together, retaining the scalar addition order.
+            // SCM-start: compute both extents together, retaining the scalar addition order.
             var size = Vector2.Max(a.TopRight, b.TopRight) - Vector2.Min(a.BottomLeft, b.BottomLeft);
             return 2 * (size.X + size.Y);
-            // LuaM-end
+            // SCM-end
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -1,5 +1,5 @@
 using System;
-using Stopwatch = System.Diagnostics.Stopwatch; // LuaM
+using Stopwatch = System.Diagnostics.Stopwatch; // SCM
 using System.Collections.Generic;
 using JetBrains.Annotations;
 using Prometheus;
@@ -35,7 +35,7 @@ namespace Robust.Server.GameObjects
             "Amount of alive entities.");
 
         [Dependency] private IReplayRecordingManager _replay = default!;
-        [Dependency] private Robust.Shared.Profiling.ProfManager _networkProfiler = default!; // LuaM
+        [Dependency] private Robust.Shared.Profiling.ProfManager _networkProfiler = default!; // SCM
         [Dependency] private IServerNetManager _networkManager = default!;
         [Dependency] private IGameTiming _gameTiming = default!;
         [Dependency] private IPlayerManager _playerManager = default!;
@@ -170,11 +170,11 @@ namespace Robust.Server.GameObjects
             UpdateTickHistogram(histogram);
 
             using (_entityNetHistogram?.NewTimer())
-            using (_networkProfiler.Group("Entity network dispatch")) // LuaM
+            using (_networkProfiler.Group("Entity network dispatch")) // SCM
             {
                 while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    // LuaM-start
+                    // SCM-start
                     var message = _queue.Take().msg;
                     var start = Stopwatch.GetTimestamp();
                     DispatchEntityNetworkMessage(message);
@@ -184,7 +184,7 @@ namespace Robust.Server.GameObjects
                         var type = message.SystemMessage?.GetType().FullName ?? message.Type.ToString();
                         _netEntSawmill.Warning($"Slow entity message {type} on tick {_gameTiming.CurTick}: {elapsed.TotalMilliseconds:F0} ms");
                     }
-                    // LuaM-end
+                    // SCM-end
                 }
             }
 
@@ -263,7 +263,7 @@ namespace Robust.Server.GameObjects
                 return;
             }
 
-            // LuaM-start
+            // SCM-start
             /* LuaCorp - Session readiness - Reject entity messages before session initialization.
             This code is licensed under AGPLv3. See AGPLv3.txt */
             if (!_playerManager.TryGetSessionByChannel(message.MsgChannel, out var player) ||
@@ -275,7 +275,7 @@ namespace Robust.Server.GameObjects
 
             if (message.Sequence > lastSequence)
                 _lastProcessedSequencesCmd[player] = message.Sequence;
-            // LuaM-end
+            // SCM-end
 
 #if EXCEPTION_TOLERANCE
             try

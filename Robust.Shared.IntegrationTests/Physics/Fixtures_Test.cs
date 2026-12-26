@@ -40,7 +40,7 @@ internal sealed class Fixtures_Test
         mapSystem.DeleteMap(map);
     }
 
-    // LuaM-start
+    // SCM-start
     /* LuaCorp - Check refitting of a shared parent and requeuing of unchanged bounds.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     [Test]
@@ -75,7 +75,7 @@ internal sealed class Fixtures_Test
         Assert.That(tree.QueryAabb(original, approx: true), Does.Contain(other));
         Assert.That(tree.QueryAabb(moved, approx: true), Does.Not.Contain(other));
     }
-    // LuaM-end
+    // SCM-end
 
     [Test]
     public void RemoveFixturesComponentClearsQueuedProxy()

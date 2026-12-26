@@ -67,7 +67,7 @@ public sealed class PvsDetailRangeTest : RobustIntegrationTest
         await client.WaitAssertion(() => Assert.That(cEntMan.TryGetEntity(detail, out _), Is.True));
     }
 
-    // LuaM-start
+    // SCM-start
     [Test]
     public async Task CarriedDetailEntitiesStayWhenEyeIsFar()
     {
@@ -109,5 +109,5 @@ public sealed class PvsDetailRangeTest : RobustIntegrationTest
 
         await client.WaitAssertion(() => Assert.That(cEntMan.TryGetEntity(carried, out _), Is.True));
     }
-    // LuaM-end
+    // SCM-end
 }

@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using Robust.Shared.Collections;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
-using Robust.Shared.Physics; // LuaM
+using Robust.Shared.Physics; // SCM
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -87,7 +87,7 @@ internal sealed partial class PvsSystem
         stateEv.State = null;
         stateEv.ExcludeReplays = false;
 
-        // LuaM-start
+        // SCM-start
         /* LuaCorp - Reuse FixtureSystem.OnGetState copies after visibility and recipient checks.
            This code is licensed under AGPLv3. See AGPLv3.txt */
         // Fixtures always send the complete geometry, independent of the baseline.
@@ -101,16 +101,16 @@ internal sealed partial class PvsSystem
             excludeReplays = false;
             return cached;
         }
-        // LuaM-end
+        // SCM-end
 
         _getStateHandlers![netId]?.Invoke(uid, comp, ref Unsafe.As<ComponentGetState, EntityEventBus.Unit>(ref stateEv));
 
         var state = stateEv.State;
         excludeReplays = stateEv.ExcludeReplays;
-        // LuaM-start
+        // SCM-start
         if (fixtures != null && state != null && !excludeReplays)
             return _fixtureSnapshots.GetOrAdd(fixtures, state);
-        // LuaM-end
+        // SCM-end
         return state;
     }
 

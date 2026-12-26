@@ -18,7 +18,7 @@ using Robust.Shared.Profiling;
 
 namespace Robust.UnitTesting.Server.Network;
 
-// LuaM-start
+// SCM-start
 public sealed class TransferDisconnectTest : RobustIntegrationTest
 {
     [Test]
@@ -274,4 +274,4 @@ public sealed class TransferDisconnectTest : RobustIntegrationTest
         return channel;
     }
 }
-// LuaM-end
+// SCM-end
