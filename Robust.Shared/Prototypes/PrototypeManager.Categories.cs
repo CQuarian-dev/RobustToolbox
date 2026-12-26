@@ -60,6 +60,49 @@ public abstract partial class PrototypeManager
         Categories = categories.ToFrozenDictionary(x => x.Key, x => (IReadOnlyList<EntityPrototype>)x.Value);
     }
 
+    // LuaM-start
+    // ReloadPrototypes has already expanded the edit to include all concrete descendants.
+    private void UpdateUploadCategories(IReadOnlyDictionary<string, IPrototype> modified,
+        IReadOnlyDictionary<string, IPrototype> previous)
+    {
+        var automatic = GetAutomaticCategories();
+        var cache = new Dictionary<EntProtoId, IReadOnlySet<EntityCategoryPrototype>>(modified.Count);
+        var changed = new Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>>();
+        foreach (var id in modified.Keys)
+        {
+            // Also rebuild lists the old instance belonged to, including any it just left.
+            if (previous.TryGetValue(id, out var old))
+            {
+                foreach (var category in ((EntityPrototype) old).Categories)
+                    changed.GetOrNew(category);
+            }
+
+            UpdateCategories(id, cache, automatic, changed, modified);
+        }
+
+        if (changed.Count == 0)
+            return;
+
+        var result = Categories.ToDictionary();
+        foreach (var (category, list) in changed)
+        {
+            if (Categories.TryGetValue(category, out var existing))
+            {
+                foreach (var proto in existing)
+                {
+                    if (!modified.ContainsKey(proto.ID))
+                        list.Add(proto);
+                }
+            }
+
+            list.Sort((x, y) => string.CompareOrdinal(x.ID, y.ID));
+            result[category] = list;
+        }
+
+        Categories = result.ToFrozenDictionary();
+    }
+    // LuaM-end
+
     private Dictionary<string, HashSet<EntityCategoryPrototype>> GetAutomaticCategories()
     {
         var dict = new Dictionary<string, HashSet<EntityCategoryPrototype>>();
@@ -96,10 +139,17 @@ public abstract partial class PrototypeManager
     private IReadOnlySet<EntityCategoryPrototype> UpdateCategories(EntProtoId id,
         Dictionary<EntProtoId, IReadOnlySet<EntityCategoryPrototype>> cache,
         Dictionary<string, HashSet<EntityCategoryPrototype>> autoCategories,
-        Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>> categories)
+        Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>> categories,
+        IReadOnlyDictionary<string, IPrototype>? modified = null) // LuaM
     {
         if (cache.TryGetValue(id, out var existing))
             return existing;  // Already Updated
+
+        // LuaM-start
+        // Abstract parents have no instance. Resolve those from their mappings as usual.
+        if (modified != null && !modified.ContainsKey(id) && TryIndex(id, out var unchanged))
+            return unchanged.Categories;
+        // LuaM-end
 
         var set = new HashSet<EntityCategoryPrototype>();
 
@@ -129,7 +179,7 @@ public abstract partial class PrototypeManager
         // Get inherited categories
         foreach (var (parentId, _) in EnumerateAllParents<EntityPrototype>(id))
         {
-            var parentCategories = UpdateCategories(parentId, cache, autoCategories, categories);
+            var parentCategories = UpdateCategories(parentId, cache, autoCategories, categories, modified); // LuaM
             foreach (var category in parentCategories)
             {
                 if (category.Inheritable)
@@ -153,6 +203,7 @@ public abstract partial class PrototypeManager
 
         cache.Add(id, set);
         protoInstance.Categories = set;
+        protoInstance.HideSpawnMenu = false; // LuaM
 
         foreach (var category in set)
         {

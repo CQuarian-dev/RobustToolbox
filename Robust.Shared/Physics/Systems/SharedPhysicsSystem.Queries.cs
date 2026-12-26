@@ -342,7 +342,7 @@ namespace Robust.Shared.Physics.Systems
 #endif
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // LuaM
 
                     broadphase.Comp.DynamicTree.QueryRay(
                         (in FixtureProxy proxy, in Vector2 point, float distFromOrigin) =>
@@ -378,7 +378,7 @@ namespace Robust.Shared.Physics.Systems
 #endif
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // LuaM
                 });
 
 #if DEBUG
@@ -460,7 +460,7 @@ namespace Robust.Shared.Physics.Systems
 
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // LuaM
 
                     broadphase.Comp.DynamicTree.QueryRay(
                         (in FixtureProxy proxy, in Vector2 point, float distFromOrigin) =>
@@ -485,7 +485,7 @@ namespace Robust.Shared.Physics.Systems
 
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // LuaM
                 });
 
             // This hid rays that didn't penetrate something. Don't hide those because that causes rays to disappear that shouldn't.

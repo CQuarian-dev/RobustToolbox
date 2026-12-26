@@ -61,6 +61,14 @@ namespace Robust.UnitTesting.Shared.Physics
             await server.WaitRunTicks(3);
             await server.WaitAssertion(() =>
             {
+                var transform = em.GetComponent<TransformComponent>(uid);
+                var movement = (TransformComponentDeltaState) em.GetComponentState(em.EventBus, transform, null, baseline)!;
+                Assert.That(movement.ChangedFields, Is.EqualTo(
+                    (1UL << SharedTransformSystem.TransformLocalPositionIndex) |
+                    (1UL << SharedTransformSystem.TransformLocalRotationIndex)));
+                Assert.That(movement.LocalPosition, Is.EqualTo(transform.LocalPosition));
+                Assert.That(movement.Rotation, Is.EqualTo(transform.LocalRotation));
+
                 var state = em.GetComponentState(em.EventBus, body, null, baseline);
                 Assert.That(state, Is.TypeOf<PhysicsComponentDeltaState>());
                 var delta = (PhysicsComponentDeltaState) state!;

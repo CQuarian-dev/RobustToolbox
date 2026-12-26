@@ -3,6 +3,8 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Text; // LuaM
+using Stopwatch = System.Diagnostics.Stopwatch; // LuaM
 using Robust.Shared.Random;
 using Robust.Shared.Reflection;
 using Robust.Shared.Serialization.Manager;
@@ -812,9 +814,59 @@ public interface IPrototypeManager
     bool TryGetVariantCollection<T>(ProtoId<T> collectionMember, [NotNullWhen(true)] out List<ProtoId<T>>? collectionVariants) where T : class, IPrototype;
 }
 
+// LuaM-start
+// Only allocated for server uploads. IDs come from the normal parse, not a second YAML pass.
+internal sealed class PrototypeUploadDiagnostics
+{
+    private long _start = Stopwatch.GetTimestamp();
+    private const int MaxIds = 32;
+    public readonly StringBuilder Ids = new();
+    public int Count;
+    public double ParseMs, ReadMs, FreezeMs, CategoriesMs, EventsMs;
+    public Exception? Failure;
+    public string Rollback = "none";
+
+    public double NextPhase()
+    {
+        var end = Stopwatch.GetTimestamp();
+        var elapsed = Stopwatch.GetElapsedTime(_start, end);
+        _start = end;
+        return elapsed.TotalMilliseconds;
+    }
+
+    public void Record(string kind, string id)
+    {
+        Count++;
+        if (Count > MaxIds)
+        {
+            if (Count == MaxIds + 1)
+                Ids.Append(",...");
+            return;
+        }
+
+        if (Count > 1)
+            Ids.Append(',');
+        Ids.Append(OneLine(kind, 48)).Append(':').Append(OneLine(id, 96));
+    }
+
+    public static string OneLine(string value, int limit)
+    {
+        if (value.Length > limit)
+            value = value[..limit] + "...";
+        return value.ReplaceLineEndings(" ").Replace('\t', ' ').Replace('\0', ' ');
+    }
+}
+// LuaM-end
+
 internal interface IPrototypeManagerInternal : IPrototypeManager
 {
     event Action<DataNodeDocument>? LoadedData;
+
+    // LuaM-start
+    // False means no change was published. Failures after publication still throw.
+    bool TryLoadUpload(string data, bool validate, [NotNullWhen(false)] out Exception? error,
+        PrototypeUploadDiagnostics? diagnostics = null);
+    // LuaM-end
 
     void ReloadPrototypesOrThrow(
         Dictionary<Type, HashSet<string>> modified,

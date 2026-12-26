@@ -2,6 +2,10 @@ using System.Numerics;
 using NUnit.Framework;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
+// LuaM-start
+using Robust.Shared.Physics.BroadPhase;
+using Robust.Shared.Physics.Dynamics;
+// LuaM-end
 
 namespace Robust.Shared.Tests.Physics
 {
@@ -97,6 +101,60 @@ namespace Robust.Shared.Tests.Physics
             tree.CreateProxy(box, 8, 4);
             Assert.That(Query(15), Is.EqualTo(new[] { 1, 4, 3 }));
             Assert.That(Query(8), Is.EqualTo(new[] { 4 }));
+        }
+
+        [Test]
+        public void ParallelRayOnFixtureEdgeMatchesUnboundedTraversal()
+        {
+            IBroadPhase tree = new DynamicTreeBroadPhase();
+            var edge = new FixtureProxy(default, new(), new(), new Box2(0, 8, 1, 9), "edge", new(), 0);
+            var far = new FixtureProxy(default, new(), new(), new Box2(-1, 10, 1, 11), "far", new(), 0);
+            tree.AddProxy(ref edge);
+            tree.AddProxy(ref far);
+            var ray = new Ray(Vector2.Zero, Vector2.UnitY);
+            var hits = new List<string>();
+            bool Record(in FixtureProxy proxy, in Vector2 hit, float distance)
+            {
+                if (distance > 1f)
+                    return true;
+
+                hits.Add(proxy.FixtureId);
+                return true;
+            }
+
+            tree.QueryRay(Record, ray);
+            var expected = hits.ToArray();
+            hits.Clear();
+            tree.QueryRay(Record, ray, 1f);
+            Assert.That(hits, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void FiniteRayPreservesHitOrderAndIncludesEndpoint()
+        {
+            var tree = new B2DynamicTree<int>();
+            for (var i = 0; i < 32; i++)
+                tree.CreateProxy(Box2.UnitCentered.Translated(new Vector2(i)), 1, i);
+
+            var ray = new Ray(Vector2.Zero, Vector2.Normalize(Vector2.One));
+            var all = new List<(int Id, float Distance)>();
+            var segment = new List<(int Id, float Distance)>();
+            bool Record(ref List<(int, float)> hits, DynamicTree.Proxy proxy, in Vector2 hit, float distance)
+            {
+                hits.Add((tree.GetUserData(proxy), distance));
+                return true;
+            }
+
+            tree.RayCast(ref all, Record, ray);
+            Assert.That(all.Count, Is.EqualTo(32));
+            var limit = all.Single(x => x.Id == 3).Distance;
+            tree.RayCast(ref segment, Record, ray, limit);
+            Assert.That(segment, Is.EqualTo(all.Where(x => x.Distance <= limit)));
+            Assert.That(segment.Count, Is.EqualTo(4));
+
+            segment.Clear();
+            tree.RayCast(ref segment, Record, ray, 0f);
+            Assert.That(segment, Is.EqualTo(new[] { (0, 0f) }));
         }
         // LuaM-end
 

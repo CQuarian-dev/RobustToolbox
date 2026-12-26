@@ -1,5 +1,10 @@
 ﻿using System;
 using System.Linq;
+// LuaM-start
+using Robust.Shared.Audio;
+using Robust.Shared.Audio.AudioLoading;
+using Robust.Shared.Prototypes;
+// LuaM-end
 using Robust.Shared.ContentPack;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
@@ -47,6 +52,15 @@ public sealed partial class ResPathSerializer : ITypeSerializer<ResPath, ValueDa
 
             if (_resMan.ContentFileExists(path))
                 return new ValidatedValueNode(node);
+
+            // LuaM-start
+            // AssetPassAudioMetadata replaces packaged server audio with prototypes keyed by the exact path.
+            if (serializationManager.IsServer && context is YamlValidationContext &&
+                node.Value.StartsWith("/Audio/", StringComparison.Ordinal) &&
+                AudioLoader.IsLoadableAudioFile(node.Value) &&
+                dependencies.Resolve<IPrototypeManager>().HasIndex<AudioMetadataPrototype>(node.Value))
+                return new ValidatedValueNode(node);
+            // LuaM-end
 
             return new ErrorNode(node, $"File not found. ({path})");
         }

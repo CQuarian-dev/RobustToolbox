@@ -2330,7 +2330,13 @@ namespace Robust.Shared.Physics
 
         public void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input)
         {
-            // NOTE: This is not Box2D's normal ray cast function, since our rays have infinite length.
+            // LuaM-start
+            RayCast(ref state, callback, input, float.PositiveInfinity);
+        }
+
+        internal void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input, float maxLength)
+        {
+            // LuaM-end
 
             var stack = new GrowableStack<Proxy>(stackalloc Proxy[256]);
 
@@ -2348,7 +2354,7 @@ namespace Robust.Shared.Physics
 
                 ref var node = ref Unsafe.Add(ref baseRef, proxy);
 
-                if (!input.Intersects(node.Aabb, out var dist, out var hit))
+                if (!input.Intersects(node.Aabb, out var dist, out var hit) || dist > maxLength) // LuaM
                 {
                     continue;
                 }

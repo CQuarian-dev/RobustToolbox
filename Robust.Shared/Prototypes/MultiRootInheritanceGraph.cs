@@ -74,6 +74,49 @@ public sealed class MultiRootInheritanceGraph<T> where T : notnull
         }
     }
 
+    // LuaM-start
+    // Replace incoming edges only. Remove(force: true) would orphan the node's children.
+    internal void ReplaceParents(T id, T[]? parents, Stack<Action> undo)
+    {
+        var old = GetParents(id);
+        var wasRoot = _rootNodes.Contains(id);
+        if (parents == null ? old == null && wasRoot : old != null && old.SequenceEqual(parents))
+            return;
+
+        // Add also creates roots for forward references. Remove those on rollback.
+        var newRoots = parents?.Where(p => !_parents.ContainsKey(p) && !_rootNodes.Contains(p)).ToArray();
+        undo.Push(() =>
+        {
+            DetachParents(id);
+            if (newRoots != null)
+                _rootNodes.ExceptWith(newRoots);
+            if (old != null)
+                Add(id, old);
+            else if (wasRoot)
+                Add(id);
+        });
+
+        DetachParents(id);
+        if (parents is { Length: > 0 })
+            Add(id, parents);
+        else
+            Add(id);
+    }
+
+    private void DetachParents(T id)
+    {
+        _rootNodes.Remove(id);
+        if (!_parents.Remove(id, out var parents))
+            return;
+
+        foreach (var parent in parents)
+        {
+            if (_edges.TryGetValue(parent, out var children) && children.Remove(id) && children.Count == 0)
+                _edges.Remove(parent);
+        }
+    }
+    // LuaM-end
+
     public bool Remove(T id, bool force = false)
     {
         if (!force && _edges.ContainsKey(id)) throw new InvalidOperationException("Cannot remove node that has remaining children");

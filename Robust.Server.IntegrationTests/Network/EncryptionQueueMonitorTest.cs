@@ -4,6 +4,11 @@
  * See AGPLv3.txt for details.
  */
 using System.Collections.Concurrent;
+// LuaM-start
+using Stopwatch = System.Diagnostics.Stopwatch;
+using Lidgren.Network;
+using Robust.Shared.Upload;
+// LuaM-end
 using Moq;
 using NUnit.Framework;
 using Robust.Shared;
@@ -72,6 +77,30 @@ public sealed class EncryptionQueueMonitorTest : RobustIntegrationTest
             Assert.That(line, Does.Contain("tick=77 count=1").And.Contain("failures=1"));
             Assert.That(line, Does.Not.Contain(error.Message));
         });
+    }
+
+    [Test]
+    public void SlowPacketBatchReportsOnePeakAndSeparatesHandlerTime()
+    {
+        var lines = new ConcurrentQueue<string>();
+        var log = new Mock<ISawmill>();
+        log.Setup(l => l.Warning(It.IsAny<string>())).Callback<string>(lines.Enqueue);
+        var tick = new GameTick(437300);
+        var pause = GC.GetTotalPauseDuration();
+        var timings = new NetManager.PacketTimings();
+        var ms = Stopwatch.Frequency / 1000;
+        timings.Record(1, NetIncomingMessageType.Data, typeof(MsgStateAck), 0, ms, 2 * ms);
+        timings.Report(log.Object, tick, 1, TimeSpan.FromMilliseconds(2), pause);
+        Assert.That(lines, Is.Empty);
+
+        timings.Record(2, NetIncomingMessageType.Data, typeof(GamePrototypeLoadMessage), 3 * ms, 7 * ms, 127 * ms);
+        timings.Record(3, NetIncomingMessageType.StatusChanged, null, 128 * ms, 128 * ms, 130 * ms);
+        timings.Report(log.Object, tick, 3, TimeSpan.FromMilliseconds(130), pause);
+
+        var line = lines.Single();
+        Assert.That(line, Does.Contain("tick=437300 count=3 total=130").And.Contain("dispatch=128"));
+        Assert.That(line, Does.Contain("handlers=123").And.Contain("GC="));
+        Assert.That(line, Does.Contain("slowest=GamePrototypeLoadMessage index=2 max=124").And.Contain("handler=120"));
     }
 
     private static NetManager.EncryptionQueueMonitor CreateMonitor(ConcurrentQueue<string> lines, ProfManager profiler)

@@ -6,6 +6,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Upload; // LuaM
 
 namespace Robust.UnitTesting.Shared.Prototypes;
 
@@ -264,6 +265,97 @@ internal sealed class PrototypeManagerCategoriesTest : OurRobustUnitTest
   categories: [ {DefaultCategory} ]
 ";
 }
+
+// LuaM-start
+[TestFixture]
+internal sealed class PrototypeUploadCategoriesTest : RobustIntegrationTest
+{
+    [Test]
+    public async Task UploadReplacesCategoryMembersAndRefreshesDescendants()
+    {
+        var server = StartServer(new ServerIntegrationOptions
+        {
+            Pool = false,
+            ExtraPrototypes = """
+                - type: entityCategory
+                  id: FromAbstract
+                - type: entityCategory
+                  id: FromConcrete
+                - type: entityCategory
+                  id: ParentOnly
+                  inheritable: false
+                - type: entityCategory
+                  id: PreviousGroup
+                - type: entityCategory
+                  id: EyeGroup
+                  components: [Eye]
+                  hideSpawnMenu: true
+                - type: entity
+                  id: AbstractBase
+                  abstract: true
+                  categories: [FromAbstract]
+                - type: entity
+                  id: ConcreteBase
+                  categories: [FromConcrete, ParentOnly]
+                - type: entity
+                  id: UploadParent
+                  parent: [AbstractBase, ConcreteBase]
+                  categories: [PreviousGroup]
+                - type: entity
+                  id: UploadChild
+                  parent: UploadParent
+                - type: entity
+                  id: UploadOther
+                  categories: [EyeGroup]
+                """
+        });
+        await server.WaitIdleAsync();
+        await server.WaitPost(() =>
+        {
+            var prototypes = server.ProtoMan;
+            var uploads = server.ResolveDependency<IGamePrototypeLoadManager>();
+            const string baseId = "ConcreteBase";
+            const string otherId = "UploadOther";
+            const string parentId = "UploadParent";
+            const string childId = "UploadChild";
+            const string eyeId = "EyeGroup";
+            var concrete = prototypes.Index<EntityPrototype>(baseId);
+            var other = prototypes.Index<EntityPrototype>(otherId);
+            var previous = prototypes.Categories["PreviousGroup"];
+            Assert.That(previous, Has.Count.EqualTo(2));
+
+            uploads.SendGamePrototype("""
+                - type: entity
+                  id: UploadParent
+                  parent: [AbstractBase, ConcreteBase]
+                  components:
+                  - type: Eye
+                """);
+
+            var parent = prototypes.Index<EntityPrototype>(parentId);
+            var child = prototypes.Index<EntityPrototype>(childId);
+            Assert.That(prototypes.Categories["PreviousGroup"], Is.Empty);
+            Assert.That(previous, Has.Count.EqualTo(2), "Published lists must remain snapshots");
+            Assert.That(prototypes.Categories["FromConcrete"], Is.EqualTo(new[] { concrete, child, parent }));
+            Assert.That(prototypes.Categories["EyeGroup"], Is.EqualTo(new[] { child, other, parent }));
+            Assert.That(prototypes.Index<EntityPrototype>(otherId), Is.SameAs(other));
+            Assert.That(child.Categories.Select(x => x.ID),
+                Is.EquivalentTo(new[] { "FromAbstract", "FromConcrete", "EyeGroup" }));
+            Assert.That(child.HideSpawnMenu, Is.True);
+
+            uploads.SendGamePrototype("""
+                - type: entityCategory
+                  id: EyeGroup
+                  components: [Eye]
+                  hideSpawnMenu: false
+                """);
+            Assert.That(child.HideSpawnMenu, Is.False);
+            Assert.That(other.HideSpawnMenu, Is.False);
+            Assert.That(child.Categories, Does.Contain(prototypes.Index<EntityCategoryPrototype>(eyeId)));
+        });
+    }
+}
+// LuaM-end
 
 internal sealed partial class AutoCategoryComponent : Component;
 

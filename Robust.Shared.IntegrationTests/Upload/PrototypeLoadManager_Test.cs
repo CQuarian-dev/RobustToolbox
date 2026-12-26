@@ -1,11 +1,14 @@
 using NUnit.Framework;
+using Robust.Shared.Audio; // LuaM
 using Robust.Shared.IoC;
 using Robust.Shared.Localization;
+using Robust.Shared.Log; // LuaM
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Manager.Attributes;
 using Robust.Shared.Upload;
 using Robust.Shared.Utility;
+using Robust.UnitTesting.Pool; // LuaM
 
 namespace Robust.UnitTesting.Shared.Upload;
 
@@ -105,6 +108,199 @@ internal sealed class PrototypeLoadManager_Test : OurRobustUnitTest
         }
     }
 }
+
+// LuaM-start
+[TestFixture]
+internal sealed class PackagedAudioUploadTest : RobustIntegrationTest
+{
+    [Test]
+    public async Task ServerAcceptsOnlyKnownPackagedSounds()
+    {
+        const string path = "/Audio/Impacts/packaged.ogg";
+        const string uploadedId = "UploadedSounds";
+        const string missingId = "MissingSounds";
+        var server = StartServer(new ServerIntegrationOptions
+        {
+            Pool = false,
+            ExtraPrototypes = $"""
+                - type: audioMetadata
+                  id: {path}
+                  length: 0.3
+                """
+        });
+        await server.WaitIdleAsync();
+        await server.WaitPost(() =>
+        {
+            var prototypes = server.ResolveDependency<IPrototypeManagerInternal>();
+            var original = prototypes.Index<AudioMetadataPrototype>(path);
+            var uploads = server.ResolveDependency<IGamePrototypeLoadManager>();
+            uploads.SendGamePrototype($"""
+                - type: soundCollection
+                  id: {uploadedId}
+                  files: [{path}]
+                """);
+
+            Assert.That(prototypes.Index<SoundCollectionPrototype>(uploadedId).PickFiles,
+                Is.EqualTo(new[] { new ResPath(path) }));
+            Assert.That(prototypes.Index<AudioMetadataPrototype>(path), Is.SameAs(original));
+
+            var changed = new Dictionary<Type, HashSet<string>>();
+            prototypes.LoadString($"""
+                - type: soundCollection
+                  id: {missingId}
+                  files: [/Audio/Impacts/missing.ogg]
+                """, true, changed);
+            Assert.Throws<PrototypeLoadException>(() => prototypes.ReloadPrototypesOrThrow(changed));
+            Assert.That(prototypes.HasIndex<SoundCollectionPrototype>(missingId), Is.False);
+        });
+    }
+}
+
+[TestFixture]
+internal sealed class PrototypeUploadRollbackTest : RobustIntegrationTest
+{
+    [Test]
+    public async Task ServerAuditsInvalidDocumentsAndLimitsVariantIds()
+    {
+        var server = StartServer(new ServerIntegrationOptions { Pool = false, FailureLogLevel = LogLevel.Fatal });
+        await server.WaitIdleAsync();
+        await server.WaitPost(() =>
+        {
+            var uploads = (SharedPrototypeLoadManager) server.ResolveDependency<IGamePrototypeLoadManager>();
+            var log = Logger.GetSawmill("adminbus");
+            using var output = new StringWriter();
+            var catcher = new PoolTestLogHandler(null);
+            catcher.ActivateContext(output);
+            var level = log.Level;
+            log.AddHandler(catcher);
+            try
+            {
+                log.Level = LogLevel.Info;
+                uploads.SendGamePrototype("- type: entity\n  id: InvalidUpload\n  save: invalid");
+                uploads.SendGamePrototype("[");
+                var ids = string.Join(", ", Enumerable.Range(1, 33).Select(i => $"AuditVariant{i}"));
+                uploads.SendGamePrototype($"- type: entity\n  id: !type:CreateVariants\n    values: [{ids}]");
+                var messages = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+                var results = messages.Where(m => m.Contains("result=")).ToArray();
+                Assert.That(messages.Count(m => m.EndsWith(" started")), Is.EqualTo(3));
+                Assert.That(results, Has.Length.EqualTo(3));
+                Assert.That(results[0], Does.Contain("source=server").And.Contain("result=rejected")
+                    .And.Contain("entity:InvalidUpload").And.Contain("rollback=scoped").And.Contain("reason="));
+                Assert.That(results[1], Does.Contain("result=rejected").And.Contain("bytes=1").And.Contain("count=0"));
+                Assert.That(results[2], Does.Contain("result=accepted").And.Contain("count=33")
+                    .And.Contain("AuditVariant32,...").And.Not.Contain("AuditVariant33").And.Contain("total="));
+                const string lastId = "AuditVariant33";
+                Assert.That(server.ProtoMan.HasIndex<EntityPrototype>(lastId), Is.True);
+                Assert.That(uploads.LoadedPrototypes, Has.Count.EqualTo(1));
+            }
+            finally
+            {
+                log.RemoveHandler(catcher);
+                log.Level = level;
+            }
+        });
+    }
+
+    [Test]
+    public async Task RejectedEditsPreserveAcceptedPrototypesAndInheritance()
+    {
+        const string parent = "UploadParent";
+        const string other = "UploadOther";
+        const string child = "UploadChild";
+        const string descendant = "UploadDescendant";
+        const string pending = "UploadPending";
+        const string accepted = $"""
+            - type: entity
+              id: {parent}
+            - type: entity
+              id: {other}
+            - type: entity
+              id: {child}
+              parent: {parent}
+            - type: entity
+              id: {descendant}
+              parent: {child}
+            """;
+        const string edit = $"""
+            - type: entity
+              id: {child}
+              parent: {other}
+            - type: entity
+              id: {pending}
+              parent: {other}
+            - type: soundCollection
+              id: {pending}
+            """;
+
+        var server = StartServer(new ServerIntegrationOptions { Pool = false });
+        await server.WaitIdleAsync();
+        await server.WaitPost(() =>
+        {
+            var prototypes = server.ProtoMan;
+            var uploads = (SharedPrototypeLoadManager) server.ResolveDependency<IGamePrototypeLoadManager>();
+            uploads.SendGamePrototype(accepted);
+            var original = prototypes.Index<EntityPrototype>(child);
+            var originalDescendant = prototypes.Index<EntityPrototype>(descendant);
+            var reloads = 0;
+            prototypes.PrototypesReloaded += _ => reloads++;
+
+            // Only the expected failures on the isolated server should be quiet.
+            var log = Logger.GetSawmill("adminbus");
+            var level = log.Level;
+            try
+            {
+                log.Level = LogLevel.Fatal;
+                foreach (var tail in new[]
+                         {
+                             "\n---\n[",
+                             $"\n- type: entity\n  id: !type:CreateVariants\n    values: [{other}, UploadVariant]\n- type: missingKind\n  id: bad",
+                             $"\n- type: entity\n  id: {other}\n  parent: {pending}",
+                             $"\n- type: entity\n  id: {parent}\n  save: invalid",
+                             $"\n- type: entity\n  id: {parent}\n  abstract: true",
+                             $"\n- type: entity\n  id: {descendant}",
+                             $"\n- type: entity\n  id: {descendant}\n  parent: []",
+                         })
+                {
+                    uploads.SendGamePrototype(edit + tail);
+                    Assert.That(reloads, Is.Zero, tail);
+                    Assert.That(uploads.LoadedPrototypes, Is.EqualTo(new[] { accepted }));
+                    Assert.That(prototypes.Index<EntityPrototype>(child), Is.SameAs(original));
+                    Assert.That(prototypes.Index<EntityPrototype>(descendant), Is.SameAs(originalDescendant));
+                    Assert.That(prototypes.HasMapping<EntityPrototype>(pending), Is.False);
+                    Assert.That(prototypes.HasMapping<EntityPrototype>("UploadVariant"), Is.False);
+                    Assert.That(prototypes.HasMapping<SoundCollectionPrototype>(pending), Is.False);
+                    Assert.That(prototypes.EnumerateAllParents<EntityPrototype>(child).Single().id, Is.EqualTo(parent));
+                }
+            }
+            finally
+            {
+                log.Level = level;
+            }
+
+            // Publishing another change must not revive discarded instances or edges.
+            uploads.SendGamePrototype($"- type: entity\n  id: {other}\n  save: false");
+            Assert.That(reloads, Is.EqualTo(1));
+            Assert.That(prototypes.Index<EntityPrototype>(child), Is.SameAs(original));
+            Assert.That(prototypes.HasIndex<EntityPrototype>(pending), Is.False);
+            Assert.That(prototypes.TryGetVariantCollection<EntityPrototype>(other, out _), Is.False);
+
+            uploads.SendGamePrototype($"- type: entity\n  id: {parent}\n  save: false");
+            Assert.That(reloads, Is.EqualTo(2));
+            Assert.That(prototypes.Index<EntityPrototype>(child).Parents, Is.EqualTo(new[] { parent }));
+            Assert.That(prototypes.Index<EntityPrototype>(child).MapSavable, Is.False);
+            Assert.That(prototypes.Index<EntityPrototype>(descendant).MapSavable, Is.False);
+
+            uploads.SendGamePrototype($"- type: entity\n  id: {child}\n  parent: {other}");
+            var moved = prototypes.Index<EntityPrototype>(child);
+            Assert.That(moved.Parents, Is.EqualTo(new[] { other }));
+            uploads.SendGamePrototype($"- type: entity\n  id: {parent}");
+            Assert.That(prototypes.Index<EntityPrototype>(child), Is.SameAs(moved));
+            uploads.SendGamePrototype($"- type: entity\n  id: {other}");
+            Assert.That(prototypes.Index<EntityPrototype>(descendant).MapSavable, Is.True);
+        });
+    }
+}
+// LuaM-end
 
 [Prototype]
 internal sealed partial class PrototypeUploadTestPrototype : IPrototype

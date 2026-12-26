@@ -143,8 +143,7 @@ public abstract partial class SharedPhysicsSystem
         bool LoneIsland,
         List<Entity<PhysicsComponent, TransformComponent>> Bodies,
         List<Contact> Contacts,
-        List<(Joint Original, Joint Joint)> Joints,
-        List<(Joint Joint, float Error)> BrokenJoints)
+        List<(Joint Original, Joint Joint)> Joints) // LuaM
     {
         /// <summary>
         /// MapUid for the island.
@@ -171,7 +170,7 @@ public abstract partial class SharedPhysicsSystem
         public readonly List<Contact> Contacts = Contacts;
         public readonly List<(Joint Original, Joint Joint)> Joints = Joints;
         public bool PositionSolved = false;
-        public readonly List<(Joint Joint, float Error)> BrokenJoints = BrokenJoints;
+        public List<(Joint Joint, float Error)>? BrokenJoints; // LuaM
     }
 
     // Caching for island generation.
@@ -340,9 +339,7 @@ public abstract partial class SharedPhysicsSystem
             true,
             _islandBodyPool.Get(),
             _islandContactPool.Get(),
-            _islandJointPool.Get(),
-            // TODO: pool these lists??
-            new List<(Joint Joint, float Error)>());
+            _islandJointPool.Get()); // LuaM
 
         // LuaM-start: count work in the existing passes, before the lone-body batch is added.
         var profile = _prof.IsEnabled && _netMan.IsServer;
@@ -548,8 +545,7 @@ public abstract partial class SharedPhysicsSystem
             }
             else
             {
-                // TODO: pool the joint/error lists?
-                var data = new IslandData(islandIndex++, false, bodies, contacts, joints, new List<(Joint Joint, float Error)>())
+                var data = new IslandData(islandIndex++, false, bodies, contacts, joints) // LuaM
                 {
                     MapUid = mapUid.Value
                 };
@@ -636,7 +632,7 @@ public abstract partial class SharedPhysicsSystem
         }
 
         _islandJointPool.Return(island.Joints);
-        island.BrokenJoints.Clear();
+        island.BrokenJoints?.Clear(); // LuaM
     }
 
     protected virtual void Cleanup(float frameTime)
@@ -883,7 +879,7 @@ public abstract partial class SharedPhysicsSystem
                 var error = joint.Validate(data.InvDt);
 
                 if (error > 0.0f)
-                    island.BrokenJoints.Add((island.Joints[j].Original, error));
+                    (island.BrokenJoints ??= new()).Add((island.Joints[j].Original, error)); // LuaM
             }
 
             SolveVelocityConstraints(in island, options, velocityConstraints, linearVelocities, angularVelocities);
@@ -1123,14 +1119,19 @@ public abstract partial class SharedPhysicsSystem
         Vector2[] linearVelocities,
         float[] angularVelocities)
     {
-        foreach (var (joint, error) in island.BrokenJoints)
+        // LuaM-start
+        if (island.BrokenJoints is { } brokenJoints)
         {
-            var ev = new JointBreakEvent(joint, MathF.Sqrt(error));
-            RaiseLocalEvent(joint.BodyAUid, ref ev);
-            RaiseLocalEvent(joint.BodyBUid, ref ev);
-            RaiseLocalEvent(ref ev);
-            joint.Dirty();
+            foreach (var (joint, error) in brokenJoints)
+            {
+                var ev = new JointBreakEvent(joint, MathF.Sqrt(error));
+                RaiseLocalEvent(joint.BodyAUid, ref ev);
+                RaiseLocalEvent(joint.BodyBUid, ref ev);
+                RaiseLocalEvent(ref ev);
+                joint.Dirty();
+            }
         }
+        // LuaM-end
 
         var offset = island.Offset;
 
