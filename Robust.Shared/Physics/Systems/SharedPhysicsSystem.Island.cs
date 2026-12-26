@@ -344,23 +344,23 @@ public abstract partial class SharedPhysicsSystem
             // TODO: pool these lists??
             new List<(Joint Joint, float Error)>());
 
-        // LuaM-start: count work in the existing passes, before the lone-body batch is added.
+        // SCM-start: count work in the existing passes, before the lone-body batch is added.
         var profile = _prof.IsEnabled && _netMan.IsServer;
         var movingGrids = 0;
         var largestIsland = 0;
         var solvedContacts = 0;
-        // LuaM-end
+        // SCM-end
 
         // Build the relevant islands / graphs for all bodies.
         foreach (var ent in _awakeBodyList)
         {
             var xform = ent.Comp2;
             var seed = ent.Comp1;
-            // LuaM-start
+            // SCM-start
             if (profile && xform.GridUid == ent.Owner &&
                 (seed.LinearVelocity != Vector2.Zero || seed.AngularVelocity != 0f))
                 movingGrids++;
-            // LuaM-end
+            // SCM-end
 
             // I tried not running prediction for non-contacted entities but unfortunately it looked like shit
             // when contact broke so if you want to try that then GOOD LUCK.
@@ -554,13 +554,13 @@ public abstract partial class SharedPhysicsSystem
                     MapUid = mapUid.Value
                 };
                 _islands.Add(data);
-                // LuaM-start
+                // SCM-start
                 if (profile)
                 {
                     largestIsland = Math.Max(largestIsland, bodies.Count);
                     solvedContacts += contacts.Count;
                 }
-                // LuaM-end
+                // SCM-end
                 idx = data.Index;
             }
 
@@ -578,7 +578,7 @@ public abstract partial class SharedPhysicsSystem
                 body.IslandIndex[idx] = i;
             }
 
-            // LuaM-start: only the body was copied to the aggregate. Return its scratch lists
+            // SCM-start: only the body was copied to the aggregate. Return its scratch lists
             // after assigning the index, without removing that index via ReturnIsland.
             if (idx == loneIsland.Index)
             {
@@ -586,10 +586,10 @@ public abstract partial class SharedPhysicsSystem
                 _islandContactPool.Return(contacts);
                 _islandJointPool.Return(joints);
             }
-            // LuaM-end
+            // SCM-end
         }
 
-        // LuaM-start
+        // SCM-start
         _prof.WriteValue("Lone island bodies", loneIsland.Bodies.Count);
         if (profile)
         {
@@ -599,7 +599,7 @@ public abstract partial class SharedPhysicsSystem
             _prof.WriteValue("Largest island", largestIsland);
             _prof.WriteValue("Solver contacts", solvedContacts);
         }
-        // LuaM-end
+        // SCM-end
 
         // If we didn't use lone island just return it.
         if (loneIsland.Bodies.Count > 0)
@@ -1149,24 +1149,24 @@ public abstract partial class SharedPhysicsSystem
             var xform = bodyEnt.Comp2;
 
             var linVelocity = linearVelocities[offset + i];
-            // LuaM-start
+            // SCM-start
             /* LuaCorp - Track the solver's velocity changes without changing simulation order.
                This code is licensed under AGPLv3. See AGPLv3.txt */
             var parent = xform.ParentUid;
             var linearChanged = false;
             var angularChanged = false;
-            // LuaM-end
+            // SCM-end
 
             if (!float.IsNaN(linVelocity.X) && !float.IsNaN(linVelocity.Y))
             {
-                linearChanged = SetLinearVelocity(uid, linVelocity, false, body: body); // LuaM
+                linearChanged = SetLinearVelocity(uid, linVelocity, false, body: body); // SCM
             }
 
             var angVelocity = angularVelocities[offset + i];
 
             if (!float.IsNaN(angVelocity))
             {
-                angularChanged = SetAngularVelocity(uid, angVelocity, false, body: body); // LuaM
+                angularChanged = SetAngularVelocity(uid, angVelocity, false, body: body); // SCM
             }
 
             // Temporary NaN guards until PVS is fixed.
@@ -1179,7 +1179,7 @@ public abstract partial class SharedPhysicsSystem
                     xform);
             }
 
-            // LuaM-start
+            // SCM-start
             if (!linearChanged && !angularChanged)
                 continue;
 
@@ -1195,7 +1195,7 @@ public abstract partial class SharedPhysicsSystem
                 DirtyField(uid, body, nameof(PhysicsComponent.LinearVelocity));
             if (angularChanged)
                 DirtyField(uid, body, nameof(PhysicsComponent.AngularVelocity));
-            // LuaM-end
+            // SCM-end
         }
     }
 

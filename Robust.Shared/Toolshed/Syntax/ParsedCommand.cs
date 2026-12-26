@@ -26,7 +26,7 @@ public sealed class ParsedCommand
 
     internal readonly ConcreteCommandMethod Method;
 
-    // LuaM-start
+    // SCM-start
     internal const int MaxCommandDepth = 32;
 
     internal sealed class CommandNestingError : ConError
@@ -58,7 +58,7 @@ public sealed class ParsedCommand
 
     private static bool TryParseCore(ParserContext ctx, Type? piped, [NotNullWhen(true)] out ParsedCommand? result)
     {
-        // LuaM-end
+        // SCM-end
         var checkpoint = ctx.Save();
         var oldBundle = ctx.Bundle;
         DebugTools.AssertNull(ctx.Error);

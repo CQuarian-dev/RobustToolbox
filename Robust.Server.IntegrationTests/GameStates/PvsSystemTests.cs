@@ -2,7 +2,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using NUnit.Framework;
-// LuaM-start
+// SCM-start
 using System.Reflection;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Components;
@@ -12,7 +12,7 @@ using Robust.Shared.Physics.Systems;
 using Robust.Client.GameStates;
 using Robust.Server.GameStates;
 using Robust.Shared.Timing;
-// LuaM-end
+// SCM-end
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -24,7 +24,7 @@ namespace Robust.UnitTesting.Server.GameStates;
 
 public sealed class PvsSystemTests : RobustIntegrationTest
 {
-    // LuaM-start
+    // SCM-start
     /* LuaCorp - Count actual fixture copies across recipients and consecutive PVS passes.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     [Test]
@@ -356,14 +356,14 @@ public sealed class PvsSystemTests : RobustIntegrationTest
         {
             foreach (var phase in new[]
                      {
-                         "Input console", "Input packets", "Input tasks", "Input callbacks", "Input post engine", // LuaM
+                         "Input console", "Input packets", "Input tasks", "Input callbacks", "Input post engine", // SCM
                          "Server CVars", "Server commands", "Entity network dispatch", "Server PostEngine",
                          "Server state", "PVS sync", "PVS prepare", "PVS serialize", "PVS finish"
                      })
                 Assert.That(profiler.GetStringIdx(phase), Is.Not.Null, phase);
         });
     }
-    // LuaM-end
+    // SCM-end
 
     /// <summary>
     /// Checks that there are no issues when an entity changes PVS chunk location multiple times in a single tick.

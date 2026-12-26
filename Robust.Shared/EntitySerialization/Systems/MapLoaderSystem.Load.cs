@@ -119,7 +119,7 @@ public sealed partial class MapLoaderSystem
         [NotNullWhen(true)] out LoadResult? result,
         MapLoadOptions? options = null)
     {
-        // LuaM-start
+        // SCM-start
         result = null;
         return TryPrepare(data, source, options, out var opts, out var deserializer)
                && TryFinishLoad(deserializer, source, opts, out result);
@@ -175,12 +175,12 @@ public sealed partial class MapLoaderSystem
         out MapLoadOptions opts, [NotNullWhen(true)] out EntityDeserializer? prepared)
     {
         prepared = null;
-        // LuaM-end
+        // SCM-end
         _stopwatch.Restart();
         var ev = new BeforeEntityReadEvent();
         RaiseLocalEvent(ev);
 
-        opts = options ?? MapLoadOptions.Default; // LuaM
+        opts = options ?? MapLoadOptions.Default; // SCM
 
         // If we are forcing a map id, we cannot auto-assign ids.
         opts.DeserializationOptions.AssignMapIds = opts.ForceMapId == null;
@@ -204,11 +204,11 @@ public sealed partial class MapLoaderSystem
             ev.RenamedPrototypes,
             ev.DeletedPrototypes);
 
-        // LuaM-start
+        // SCM-start
         bool processed;
         using (_loadProfiler.Group("Map load: process"))
             processed = deserializer.TryProcessData();
-        // LuaM-end
+        // SCM-end
         if (!processed)
         {
             Log.Debug($"Failed to process entity data in {source}");
@@ -226,7 +226,7 @@ public sealed partial class MapLoaderSystem
             return false;
         }
 
-        // LuaM-start
+        // SCM-start
         prepared = deserializer;
         return true;
     }
@@ -235,10 +235,10 @@ public sealed partial class MapLoaderSystem
         [NotNullWhen(true)] out LoadResult? result)
     {
         result = null;
-        // LuaM-end
+        // SCM-end
         try
         {
-            using (_loadProfiler.Group("Map load: create")) // LuaM
+            using (_loadProfiler.Group("Map load: create")) // SCM
                 deserializer.CreateEntities();
         }
         catch (Exception e)
@@ -260,7 +260,7 @@ public sealed partial class MapLoaderSystem
 
         // Reparent entities if loading entities onto an existing map.
         var merged = new HashSet<EntityUid>();
-        // LuaM-start
+        // SCM-start
         using (_loadProfiler.Group("Map load: merge"))
             MergeMaps(deserializer, opts, merged);
 
@@ -272,11 +272,11 @@ public sealed partial class MapLoaderSystem
 
         using (_loadProfiler.Group("Map load: transform"))
             ApplyTransform(deserializer, opts);
-        // LuaM-end
+        // SCM-end
 
         try
         {
-            using (_loadProfiler.Group("Map load: start")) // LuaM
+            using (_loadProfiler.Group("Map load: start")) // SCM
                 deserializer.StartEntities();
         }
         catch (Exception e)
@@ -287,7 +287,7 @@ public sealed partial class MapLoaderSystem
         }
 
         if (opts.MergeMap is {} map)
-            using (_loadProfiler.Group("Map load: merged MapInit")) // LuaM
+            using (_loadProfiler.Group("Map load: merged MapInit")) // SCM
                 MapInitalizeMerged(merged, map);
 
         result = deserializer.Result;

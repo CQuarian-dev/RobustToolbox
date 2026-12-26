@@ -29,7 +29,7 @@
     <PackageReference Include="TerraFX.Interop.Windows" PrivateAssets="compile" />
     <PackageReference Include="Tracy-CSharp" />
 
-    <!-- LuaM: .NET 10 supplies Microsoft.Win32.Registry and System.Reflection.Metadata. -->
+    <!-- SCM: .NET 10 supplies Microsoft.Win32.Registry and System.Reflection.Metadata. -->
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Lidgren.Network\Lidgren.Network.csproj" />

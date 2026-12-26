@@ -18,14 +18,14 @@ internal sealed class TransferImplLidgren(
 {
     private TaskCompletionSource? _serverInitTcs;
 
-    // LuaM-start
+    // SCM-start
     // Lidgren's public connection status can lag behind its send result until the next packet pump.
     // The encryption worker reports failures to the transfer belonging to this connection only.
     private volatile bool _disconnected;
     internal bool IsConnected => !_disconnected && Channel.IsConnected;
     internal bool CanSendImmediately => Channel.CanSendImmediately(MsgTransferData.Method, MsgTransferData.Channel);
     internal void MarkDisconnected() => _disconnected = true;
-    // LuaM-end
+    // SCM-end
 
     private (TransferFlags Flags, long TransferId, ChannelWriter<ArraySegment<byte>> Channel)? _parsedHeader;
 
@@ -52,7 +52,7 @@ internal sealed class TransferImplLidgren(
     {
         var id = Interlocked.Increment(ref OutgoingIdCounter);
 
-        return new SendStream(this, id, startInfo.MessageKey); // LuaM
+        return new SendStream(this, id, startInfo.MessageKey); // SCM
     }
 
     // We can't meaningfully communicate backpressure into Lidgren so this is our only option.
@@ -98,18 +98,18 @@ internal sealed class TransferImplLidgren(
 
     private sealed class SendStream : ChunkedSendStream
     {
-        // LuaM-start
+        // SCM-start
         private readonly TransferImplLidgren _transfer;
 
         public SendStream(TransferImplLidgren parent, long id, string key) : base(parent, id, key)
         {
             _transfer = parent;
         }
-        // LuaM-end
+        // SCM-end
 
         protected override async ValueTask SendChunkAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
-            // LuaM-start
+            // SCM-start
             if (!_transfer.IsConnected)
                 throw new InvalidOperationException("Channel is disconnected");
 
@@ -135,7 +135,7 @@ internal sealed class TransferImplLidgren(
                 _transfer.MarkDisconnected();
                 throw new IOException("Transfer encryption queue closed", closed);
             }
-            // LuaM-end
+            // SCM-end
         }
     }
 }

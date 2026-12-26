@@ -105,7 +105,7 @@ public sealed class PvsEvictionTest : RobustIntegrationTest
         Assert.That(fullStates, Is.EqualTo(initialFullStates), "client requested a full state");
     }
 
-    // LuaM-start
+    // SCM-start
     [Test]
     public async Task PendingEvictionDoesNotDeleteAfterCullingIsTurnedOff()
     {
@@ -153,6 +153,6 @@ public sealed class PvsEvictionTest : RobustIntegrationTest
 
         Assert.That(cEntMan.TryGetEntity(entity, out _), Is.True, "client lost the entity after culling was turned off");
     }
-    // LuaM-end
+    // SCM-end
 #endif
 }

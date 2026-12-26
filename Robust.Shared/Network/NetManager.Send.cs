@@ -1,15 +1,15 @@
 using System;
-using System.Diagnostics; // LuaM
+using System.Diagnostics; // SCM
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Lidgren.Network;
-// LuaM-start
+// SCM-start
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages.Transfer;
 using Robust.Shared.Profiling;
 using GameTick = Robust.Shared.Timing.GameTick;
-// LuaM-end
+// SCM-end
 
 namespace Robust.Shared.Network;
 
@@ -94,12 +94,12 @@ public sealed partial class NetManager
                 var task = encryptionChannel.WriteAsync(item);
                 if (!task.IsCompletedSuccessfully)
                 {
-                    // LuaM-start
+                    // SCM-start
                     if (EncryptionWaits is { } monitor)
                         monitor.Wait(task, message.GetType());
                     else
                         task.AsTask().Wait();
-                    // LuaM-end
+                    // SCM-end
                 }
             }
             else
@@ -131,7 +131,7 @@ public sealed partial class NetManager
         channel.Encryption?.Encrypt(item.Message);
 
         var result = channel.Connection.Peer.SendMessage(item.Message, channel.Connection, item.Method, item.SequenceChannel);
-        if (!HandleLidgrenSendResult(item.Owner.IsServer, item.RobustMessage, result)) // LuaM
+        if (!HandleLidgrenSendResult(item.Owner.IsServer, item.RobustMessage, result)) // SCM
         {
             // Logging stack trace here won't be useful as it'll likely be thread pooled on production scenarios.
             item.Owner._logger.Warning(
@@ -139,7 +139,7 @@ public sealed partial class NetManager
         }
     }
 
-    // LuaM-start
+    // SCM-start
     /* LuaCorp - Transfer recovery - Stop a server upload when Lidgren already lost the peer.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     internal static bool HandleLidgrenSendResult(bool isServer, NetMessage message, NetSendResult result)
@@ -152,9 +152,9 @@ public sealed partial class NetManager
 
         return false;
     }
-    // LuaM-end
+    // SCM-end
 
-    // LuaM-start
+    // SCM-start
     /* LuaCorp - Encryption queue stalls - Aggregate synchronous waits on the server thread.
        This code is licensed under AGPLv3. See AGPLv3.txt */
     internal EncryptionQueueMonitor? EncryptionWaits { get; private set; }
@@ -239,7 +239,7 @@ public sealed partial class NetManager
                         $"message={_slowest?.Name} failures={_failures}");
         }
     }
-    // LuaM-end
+    // SCM-end
 
     private struct EncryptChannelItem
     {

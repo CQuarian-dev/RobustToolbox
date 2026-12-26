@@ -266,7 +266,7 @@ namespace Robust.Shared.Network
             SynchronizeNetTime();
 
             IsServer = isServer;
-            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // LuaM
+            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // SCM
 
             _config.OnValueChanged(CVars.NetLidgrenLogWarning, LidgrenLogWarningChanged);
             _config.OnValueChanged(CVars.NetLidgrenLogError, LidgrenLogErrorChanged);
@@ -924,7 +924,7 @@ namespace Robust.Shared.Network
             {
                 _awaitingStatusChange.Remove(sender);
                 resume.Item1.Dispose();
-                resume.Item2.TrySetResult(reason); // LuaM
+                resume.Item2.TrySetResult(reason); // SCM
                 return;
             }
 

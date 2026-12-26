@@ -49,12 +49,12 @@ namespace Robust.Shared.Asynchronous
             _channelWriter.TryWrite(new Mail(d, state));
         }
 
-        public int ProcessPendingTasks() // LuaM
+        public int ProcessPendingTasks() // SCM
         {
-            var count = 0; // LuaM
+            var count = 0; // SCM
             while (_channelReader.TryRead(out var task))
             {
-                count++; // LuaM
+                count++; // SCM
 #if EXCEPTION_TOLERANCE
                 try
 #endif
@@ -69,7 +69,7 @@ namespace Robust.Shared.Asynchronous
 #endif
             }
 
-            return count; // LuaM
+            return count; // SCM
         }
 
         public ValueTask<bool> WaitOnPendingTasks()

@@ -64,7 +64,7 @@ public sealed partial class ToolshedManager
 
         if (e.NewStatus == SessionStatus.InGame)
         {
-            // Shell may already have been re-attached by a command run before InGame. // LuaM: backport space-wizards/RobustToolbox#7257
+            // Shell may already have been re-attached by a command run before InGame. // SCM: backport space-wizards/RobustToolbox#7257
             ctx.Shell = new ConsoleShell(_conHost, e.Session, false);
         }
     }
@@ -95,7 +95,7 @@ public sealed partial class ToolshedManager
         }
         else if (ctx.Shell?.Player != session)
         {
-            // Cached context lost its shell on disconnect, re-attach to the current session. // LuaM: backport space-wizards/RobustToolbox#7257
+            // Cached context lost its shell on disconnect, re-attach to the current session. // SCM: backport space-wizards/RobustToolbox#7257
             ctx.Shell = new ConsoleShell(_conHost, session, false);
         }
 
@@ -131,7 +131,7 @@ public sealed partial class ToolshedManager
         }
         else if (session.Player != null && ourCtx.Shell?.Player != session.Player)
         {
-            // Cached context lost its shell on disconnect, use the live one. // LuaM: backport space-wizards/RobustToolbox#7257
+            // Cached context lost its shell on disconnect, use the live one. // SCM: backport space-wizards/RobustToolbox#7257
             ourCtx.Shell = session;
         }
 
@@ -160,7 +160,7 @@ public sealed partial class ToolshedManager
         ctx.ClearErrors();
         result = null;
 
-        // Null session == server console, NEVER run a player-owned context without its session. // LuaM: backport space-wizards/RobustToolbox#7257
+        // Null session == server console, NEVER run a player-owned context without its session. // SCM: backport space-wizards/RobustToolbox#7257
         if (ctx.User != null && ctx.Session == null)
         {
             ctx.ReportError(new DetachedSessionError());
@@ -183,7 +183,7 @@ public sealed partial class ToolshedManager
         var idx = shell.Player?.UserId ?? new NetUserId();
         if (!_contexts.TryGetValue(idx, out var ourCtx))
             ourCtx = _contexts[idx] = new OldShellInvocationContext(shell);
-        else if (shell.Player != null && ourCtx.Shell?.Player != shell.Player) // LuaM: backport space-wizards/RobustToolbox#7257
+        else if (shell.Player != null && ourCtx.Shell?.Player != shell.Player) // SCM: backport space-wizards/RobustToolbox#7257
             ourCtx.Shell = shell;
 
         return GetCompletions(ourCtx, command);
@@ -192,7 +192,7 @@ public sealed partial class ToolshedManager
     public CompletionResult? GetCompletions(IInvocationContext ctx, string command)
     {
         ctx.ClearErrors();
-        if (ctx.User != null && ctx.Session == null) // LuaM: backport space-wizards/RobustToolbox#7257
+        if (ctx.User != null && ctx.Session == null) // SCM: backport space-wizards/RobustToolbox#7257
             return null;
 
         var parser = new ParserContext(command, this, ctx);

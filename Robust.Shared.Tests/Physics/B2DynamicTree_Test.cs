@@ -69,7 +69,7 @@ namespace Robust.Shared.Tests.Physics
             Assert.That(tree.NodeCount, Is.Zero);
         }
 
-        // LuaM-start
+        // SCM-start
         [Test]
         public void EqualCostMovesPreserveTraversalAndCategoryMasks()
         {
@@ -98,7 +98,7 @@ namespace Robust.Shared.Tests.Physics
             Assert.That(Query(15), Is.EqualTo(new[] { 1, 4, 3 }));
             Assert.That(Query(8), Is.EqualTo(new[] { 4 }));
         }
-        // LuaM-end
+        // SCM-end
 
         [Test]
         public void AddAndQuery()

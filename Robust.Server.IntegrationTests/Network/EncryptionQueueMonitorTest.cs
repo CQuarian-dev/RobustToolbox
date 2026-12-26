@@ -16,7 +16,7 @@ using Robust.Shared.Timing;
 
 namespace Robust.UnitTesting.Server.Network;
 
-// LuaM-start
+// SCM-start
 public sealed class EncryptionQueueMonitorTest : RobustIntegrationTest
 {
     [Test]
@@ -81,4 +81,4 @@ public sealed class EncryptionQueueMonitorTest : RobustIntegrationTest
         return new NetManager.EncryptionQueueMonitor(Environment.CurrentManagedThreadId, log.Object, profiler);
     }
 }
-// LuaM-end
+// SCM-end

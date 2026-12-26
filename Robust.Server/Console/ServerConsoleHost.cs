@@ -202,7 +202,7 @@ namespace Robust.Server.Console
             NetManager.ServerSendMessage(message, senderConnection);
         }
 
-        // LuaM-start
+        // SCM-start
         public Func<ICommonSession, string, bool>? RemoteCommandFilter { private get; set; }
         internal const int MaxRemoteCommandLength = 4096;
 
@@ -225,15 +225,15 @@ namespace Robust.Server.Console
 
             return true;
         }
-        // LuaM-end
+        // SCM-end
 
         private void ProcessCommand(MsgConCmd message)
         {
-            var text = message.Text; // LuaM
+            var text = message.Text; // SCM
             var sender = message.MsgChannel;
             var session = _players.GetSessionByChannel(sender);
 
-            // LuaM-start
+            // SCM-start
             if (RemoteCommandFilter?.Invoke(session, text) == false)
                 return;
 
@@ -243,7 +243,7 @@ namespace Robust.Server.Console
                 WriteError(session, $"Console commands are limited to {MaxRemoteCommandLength} characters.");
                 return;
             }
-            // LuaM-end
+            // SCM-end
 
             LogManager.GetSawmill(SawmillName).Info($"{FormatPlayerString(session)}:{text}");
 
@@ -270,13 +270,13 @@ namespace Robust.Server.Console
 
         private async void HandleConCompletions(MsgConCompletion message)
         {
-            // LuaM-start
+            // SCM-start
             if (!IsRemoteCommandWithinLimit(message.ArgString, message.Args))
             {
                 SendCompletions(message, CompletionResult.Empty);
                 return;
             }
-            // LuaM-end
+            // SCM-end
 
             var session = _players.GetSessionByChannel(message.MsgChannel);
 
@@ -301,13 +301,13 @@ namespace Robust.Server.Console
 
         done:
 
-            // LuaM-start
+            // SCM-start
             SendCompletions(message, result ?? CompletionResult.Empty);
         }
 
         private void SendCompletions(MsgConCompletion message, CompletionResult result)
         {
-            // LuaM-end
+            // SCM-end
             var msg = new MsgConCompletionResp
             {
                 Result = result,

@@ -87,7 +87,7 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// <summary>
     /// The earliest time to serve the next queued full state request.
     /// </summary>
-    public TimeSpan FullStateRequestCooldownEnd; // LuaM
+    public TimeSpan FullStateRequestCooldownEnd; // SCM
 
     /// <summary>
     /// List of entity states to send to the client.

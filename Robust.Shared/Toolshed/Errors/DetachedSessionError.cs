@@ -4,7 +4,7 @@ using Robust.Shared.Utility;
 
 namespace Robust.Shared.Toolshed.Errors;
 
-// LuaM: backport space-wizards/RobustToolbox#7257
+// SCM: backport space-wizards/RobustToolbox#7257
 
 /// <summary>
 /// A player-owned invocation context had no live session. A null session means it's ran from the server console,

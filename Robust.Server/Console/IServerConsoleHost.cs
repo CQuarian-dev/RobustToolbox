@@ -1,6 +1,6 @@
-using System; // LuaM
+using System; // SCM
 using Robust.Shared.Console;
-using Robust.Shared.Player; // LuaM
+using Robust.Shared.Player; // SCM
 
 namespace Robust.Server.Console
 {
@@ -15,9 +15,9 @@ namespace Robust.Server.Console
         /// </summary>
         void Initialize();
 
-        // LuaM-start
+        // SCM-start
         /// <summary>Return false to reject a submitted client command before logging or parsing it.</summary>
         Func<ICommonSession, string, bool>? RemoteCommandFilter { set; }
-        // LuaM-end
+        // SCM-end
     }
 }
