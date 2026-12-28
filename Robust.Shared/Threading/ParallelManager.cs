@@ -131,15 +131,15 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
 
     private void UpdateCVar(int value)
     {
-        var oldCount = ParallelProcessCount;
-        ThreadPool.GetAvailableThreads(out var oldWorker, out var oldCompletion);
-        ParallelProcessCount = value == 0 ? oldWorker : value;
+        // SCM-start
+        // Only limit engine parallel loops. Idle workers fluctuate and the pool is shared with unrelated tasks.
+        var count = value > 0 ? value : Environment.ProcessorCount;
+        if (count == ParallelProcessCount)
+            return;
 
-        if (oldCount != ParallelProcessCount)
-        {
-            ParallelCountChanged?.Invoke();
-            ThreadPool.SetMaxThreads(ParallelProcessCount, oldCompletion);
-        }
+        ParallelProcessCount = count;
+        ParallelCountChanged?.Invoke();
+        // SCM-end
     }
 
     /// <inheritdoc/>
