@@ -250,9 +250,9 @@ namespace Robust.Shared.GameObjects
         /// </summary>
         ChunkEntity = 1 << 6,
 
-        // DS14-start
+        // SCM-start
         PvsDetail = 1 << 7,
-        // DS14-end
+        // SCM-end
     }
 
     /// <summary>

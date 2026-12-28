@@ -280,10 +280,10 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> NetPvsAsync =
             CVarDef.Create("net.pvs_async", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
-        // DS14-start
+        // SCM-start
         public static readonly CVarDef<float> NetPvsDetailRange =
             CVarDef.Create("net.pvs_detail_range", 0f, CVar.ARCHIVE | CVar.SERVERONLY);
-        // DS14-end
+        // SCM-end
 
         /// <summary>
         /// Seconds an entity may stay out of a client's view before the server tells that client to delete its copy.

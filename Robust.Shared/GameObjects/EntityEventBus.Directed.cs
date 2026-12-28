@@ -348,10 +348,16 @@ namespace Robust.Shared.GameObjects
             }
         }
 
-        public void OnEntityAdded(EntityUid e)
+        // SCM-start
+        public void OnEntityAdded(EntityUid e, string? prototypeId = null)
         {
-            EntAddEntity(e);
+            // A prototype is only a capacity hint. Map overrides and runtime components still build their own lists.
+            var capacity = prototypeId != null ? _linkCounts.GetValueOrDefault(prototypeId) : 0;
+            var indices = _spareIndices ?? new();
+            _spareIndices = null;
+            _entEventTables.Add(e, new EventTable(capacity, indices));
         }
+        // SCM-end
 
         public void OnEntityDeleted(EntityUid e)
         {
@@ -425,12 +431,10 @@ namespace Robust.Shared.GameObjects
             _eventSubsInv.GetOrNew(eventType).Add(compType);
         }
 
-        private void EntAddEntity(EntityUid euid)
-        {
-            // odds are at least 1 component will subscribe to an event on the entity, so just
-            // preallocate the table now. Dispatch does not need to check this later.
-            _entEventTables.Add(euid, new EventTable());
-        }
+        // SCM-start
+        private readonly Dictionary<string, int> _linkCounts = new();
+        private Dictionary<Type, (int Start, int Count)>? _spareIndices;
+        // SCM-end
 
         private void EntRemoveEntity(EntityUid euid)
         {
@@ -497,18 +501,29 @@ namespace Robust.Shared.GameObjects
         }
 
         // SCM-start
-        internal void TrimEventTable(EntityUid euid)
+        internal void TrimEventTable(EntityUid euid, string? prototypeId)
         {
             if (!_entEventTables.TryGetValue(euid, out var table))
                 return;
 
             if (!table.SharedIndices)
             {
-                table.EventIndices.TrimExcess();
                 if (_sharedEventIndices.TryGetValue(table.EventIndices, out var shared))
+                {
+                    // Reuse only the discarded private builder, never a published dictionary.
+                    var builder = table.EventIndices;
                     table.EventIndices = shared;
+                    if (_spareIndices == null && !ReferenceEquals(builder, shared))
+                    {
+                        builder.Clear();
+                        _spareIndices = builder;
+                    }
+                }
                 else
+                {
+                    table.EventIndices.TrimExcess();
                     _sharedEventIndices.Add(table.EventIndices);
+                }
 
                 table.SharedIndices = true;
             }
@@ -526,6 +541,9 @@ namespace Robust.Shared.GameObjects
             var used = capacity - freeCount;
             if (used == 0 || minFree < used)
                 return;
+
+            if (prototypeId != null)
+                _linkCounts[prototypeId] = used;
 
             if (freeCount > 0)
             {
@@ -866,6 +884,8 @@ namespace Robust.Shared.GameObjects
             _entEventTables.Clear();
             _sharedEventIndices.Clear(); // SCM
             _sharedLinks.Clear(); // SCM
+            _linkCounts.Clear(); // SCM
+            _spareIndices = null; // SCM
             _inverseEventSubscriptions.Clear();
             _compEventSubs = default!;
             _eventSubs = default!;
@@ -916,22 +936,29 @@ namespace Robust.Shared.GameObjects
             // Free contains the first free linked list node, or -1 if there is none.
             // Free nodes form their own linked list.
             // ComponentList is the actual region of memory containing linked list nodes.
-            public Dictionary<Type, (int Start, int Count)> EventIndices = new(); // SCM
+            public Dictionary<Type, (int Start, int Count)> EventIndices; // SCM
             public bool SharedIndices; // SCM
             public int Free;
             public int Version;
 #if DEBUG
             public int DirectedDispatchDepth;
 #endif
-            public EventTableListEntry[] ComponentLists = new EventTableListEntry[InitialListSize];
-            public IComponent?[] Instances = new IComponent?[InitialListSize]; // SCM
-            public bool SharedLinks; // SCM
+            // SCM-start
+            public EventTableListEntry[] ComponentLists;
+            public IComponent?[] Instances;
+            public bool SharedLinks;
 
-            public EventTable()
+            public EventTable(int capacity, Dictionary<Type, (int Start, int Count)> indices)
             {
+                if (capacity == 0)
+                    capacity = InitialListSize;
+                EventIndices = indices;
+                ComponentLists = new EventTableListEntry[capacity];
+                Instances = new IComponent?[capacity];
                 InitEventTableFreeList(ComponentLists, ComponentLists.Length, 0);
                 Free = 0;
             }
+            // SCM-end
         }
 
         internal struct EventTableListEntry

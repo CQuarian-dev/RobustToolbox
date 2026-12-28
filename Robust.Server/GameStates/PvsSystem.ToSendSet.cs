@@ -52,10 +52,10 @@ internal sealed partial class PvsSystem
             ? chunk.Contents.Count
             : chunk.LodCounts[0];
 
-        // DS14-start
+        // SCM-start
         if (_detailDistance >= 0f && distance > _detailDistance)
             count = Math.Min(count, chunk.DetailStart);
-        // DS14-end
+        // SCM-end
 
         // Send entities on the chunk.
         var span = CollectionsMarshal.AsSpan(chunk.Contents)[..count];

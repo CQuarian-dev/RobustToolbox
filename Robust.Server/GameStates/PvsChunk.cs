@@ -76,13 +76,13 @@ internal sealed class PvsChunk
     private List<ChunkEntity> _lowPriorityChildren = new();
     private List<ChunkEntity> _anchoredChildren = new();
 
-    // DS14-start
+    // SCM-start
     private List<ChunkEntity> _detail = new();
     private List<HashSet<EntityUid>> _detailSets = new();
     private List<HashSet<EntityUid>> _nextDetailSets = new();
 
     public int DetailStart;
-    // DS14-end
+    // SCM-end
 
     /// <summary>
     /// Effective "counts" of <see cref="Contents"/> that should be used to limit the number of entities in a chunk that
@@ -145,11 +145,11 @@ internal sealed class PvsChunk
         DebugTools.AssertEqual(_anchoredChildren.Count, 0);
         DebugTools.AssertEqual(_lowPriorityChildren.Count, 0);
 
-        // DS14-start
+        // SCM-start
         _detail.Clear();
         _detailSets.Clear();
         _nextDetailSets.Clear();
-        // DS14-end
+        // SCM-end
 
         Contents.EnsureCapacity(Children.Count + (AttachedChunkEntity == null ? 0 : 1));
         _lowPriorityChildren.EnsureCapacity(Children.Count);
@@ -183,7 +183,7 @@ internal sealed class PvsChunk
 
             childMeta.LastPvsLocation = Location;
 
-            // DS14-start
+            // SCM-start
             var subCount = childXform._children.Count;
             if ((childMeta.Flags & MetaDataFlags.PvsDetail) != 0)
             {
@@ -192,7 +192,7 @@ internal sealed class PvsChunk
                     _detailSets.Add(childXform._children);
                 continue;
             }
-            // DS14-end
+            // SCM-end
 
             if ((childMeta.Flags & MetaDataFlags.PvsPriority) == MetaDataFlags.PvsPriority)
                 Contents.Add(new ChunkEntity(child, childMeta));
@@ -221,7 +221,7 @@ internal sealed class PvsChunk
         _anchoredChildren.Clear();
 
         // Next, we recursively add all grand-children
-        var depth = 0; // DS14
+        var depth = 0; // SCM
         while (nextSetTotal > 0)
         {
             Contents.EnsureCapacity(Contents.Count + nextSetTotal);
@@ -242,7 +242,7 @@ internal sealed class PvsChunk
 
                     childMeta.LastPvsLocation = Location;
 
-                    // DS14-start
+                    // SCM-start
                     var subCount = childXform._children.Count;
                     if ((childMeta.Flags & MetaDataFlags.PvsDetail) != 0)
                     {
@@ -251,7 +251,7 @@ internal sealed class PvsChunk
                             _detailSets.Add(childXform._children);
                         continue;
                     }
-                    // DS14-end
+                    // SCM-end
 
                     Contents.Add(new(child, childMeta));
 
@@ -265,26 +265,26 @@ internal sealed class PvsChunk
             _childSets.Clear();
             (_childSets, _nextChildSets) = (_nextChildSets, _childSets);
 
-            // DS14-start
+            // SCM-start
             if (depth++ == 0)
                 LodCounts[3] = Contents.Count;
-            // DS14-end
+            // SCM-end
         }
 
         LodCounts[4] = Contents.Count;
 
-        // DS14-start
+        // SCM-start
         DetailStart = Contents.Count;
         if (!PopulateDetail(meta, xform))
             return false;
-        // DS14-end
+        // SCM-end
 
         Dirty = false;
         ValidateChunk(xform);
         return true;
     }
 
-    // DS14-start
+    // SCM-start
     private bool PopulateDetail(EntityQuery<MetaDataComponent> meta, EntityQuery<TransformComponent> xform)
     {
         Contents.AddRange(_detail);
@@ -318,7 +318,7 @@ internal sealed class PvsChunk
 
         return true;
     }
-    // DS14-end
+    // SCM-end
 
     [Conditional("DEBUG")]
     private void ValidateChunk(EntityQuery<TransformComponent> query)
@@ -327,9 +327,9 @@ internal sealed class PvsChunk
         DebugTools.Assert(LodCounts[1] <= LodCounts[2]);
         DebugTools.Assert(LodCounts[2] <= LodCounts[3]);
         DebugTools.Assert(LodCounts[3] <= LodCounts[4]);
-        DebugTools.Assert(LodCounts[4] <= Contents.Count); // DS14
-        DebugTools.AssertEqual(_detail.Count, 0); // DS14
-        DebugTools.AssertEqual(_detailSets.Count, 0); // DS14
+        DebugTools.Assert(LodCounts[4] <= Contents.Count); // SCM
+        DebugTools.AssertEqual(_detail.Count, 0); // SCM
+        DebugTools.AssertEqual(_detailSets.Count, 0); // SCM
 
         DebugTools.AssertEqual(_childSets.Count, 0);
         DebugTools.AssertEqual(_nextChildSets.Count, 0);
@@ -369,12 +369,12 @@ internal sealed class PvsChunk
         Contents.Clear();
         _nextChildSets.Clear();
         _childSets.Clear();
-        // DS14-start
+        // SCM-start
         _detail.Clear();
         _detailSets.Clear();
         _nextDetailSets.Clear();
         DetailStart = 0;
-        // DS14-end
+        // SCM-end
     }
 
     public void Wipe()
