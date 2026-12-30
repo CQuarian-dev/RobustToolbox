@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading; // SCM
 using Robust.Shared.Collections;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
+using Robust.Shared.Physics; // SCM
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -13,17 +15,36 @@ namespace Robust.Server.GameStates;
 // This partial class contains code for turning a list of visible entities into actual entity states.
 internal sealed partial class PvsSystem
 {
+    // SCM-start
     /// <summary>
     /// Generates a network entity state for the given entity.
     /// </summary>
-    /// <param name="player">The player to generate this state for. This may be null if the state is for replay recordings.</param>
+    /// <param name="pvsSession">The receiving session, including the dedicated replay session.</param>
     /// <param name="entityUid">Uid of the entity to generate the state from.</param>
     /// <param name="fromTick">Only provide delta changes from this tick.</param>
     /// <param name="meta">The entity's metadata component</param>
+    /// <param name="continuous">The entity was already in this session's PVS.</param>
     /// <returns>New entity State for the given entity.</returns>
-    private EntityState GetEntityState(ICommonSession? player, EntityUid entityUid, GameTick fromTick, MetaDataComponent meta)
+    private EntityState GetEntityState(PvsSession pvsSession, EntityUid entityUid, GameTick fromTick,
+        MetaDataComponent meta, bool continuous = false)
     {
-        var changed = GetComponentChangeList(meta.NetComponents.Count);
+        ICommonSession? player = pvsSession.Session;
+        var share = continuous && _shareableStates != null && player != null &&
+                    fromTick != GameTick.Zero && meta.LastComponentRemoved <= fromTick;
+        // Spread consecutive baselines without growing the table. Always verify the full key.
+        var hash = meta.NetEntity.Id ^ ((int)(fromTick.Value & 3u) << 10);
+        ref var slot = ref _sharedDeltas[hash & (_sharedDeltas.Length - 1)];
+        if (share && Volatile.Read(ref slot) is { } hit)
+        {
+            if (hit.FromTick == fromTick && hit.State.NetEntity == meta.NetEntity)
+                return hit.State;
+
+            // A collision falls back to the normal per-session state.
+            share = false;
+        }
+
+        var changed = GetComponentChangeList(pvsSession, meta.NetComponents.Count);
+        // SCM-end
 
         bool sendCompList = meta.LastComponentRemoved > fromTick;
         HashSet<ushort>? netComps = sendCompList ? GetNetComponentSet() : null;
@@ -33,8 +54,17 @@ internal sealed partial class PvsSystem
         {
             DebugTools.Assert(component.NetSyncEnabled);
 
+            // SCM-start
+            // Check before filtering: even a change hidden from this player must disqualify the entity.
+            if (share && component.LastModifiedTick > fromTick &&
+                (!_shareableStates![netId] || component.SendOnlyToOwner || component.SessionSpecific ||
+                 fromTick <= component.CreationTick))
+                share = false;
+            // SCM-end
+
             if (component.Deleted || !component.Initialized)
             {
+                share = false; // SCM
                 Log.Error($"Entity manager returned deleted or uninitialized component of type {component.GetType()} on entity {ToPrettyString(entityUid)} while generating entity state data for {player?.Name ?? "replay"}");
                 continue;
             }
@@ -77,9 +107,19 @@ internal sealed partial class PvsSystem
 
         DebugTools.Assert(meta.EntityLastModifiedTick >= meta.LastComponentRemoved);
         DebugTools.Assert(GetEntity(meta.NetEntity) == entityUid);
-        var entState = new EntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps);
+        // SCM-start
+        if (share && changed.Count > 0)
+        {
+            // All recipients keep the array. Only this worker owns the temporary list.
+            DebugTools.Assert(netComps == null);
+            var snapshot = new EntityState(meta.NetEntity, changed.ToArray(), meta.EntityLastModifiedTick);
+            Volatile.Write(ref slot, new SharedDelta(fromTick, snapshot));
+            ReturnChangeList(pvsSession, changed);
+            return snapshot;
+        }
+        // SCM-end
 
-        return entState;
+        return new EntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps);
     }
 
     private IComponentState? ComponentState(EntityUid uid, IComponent comp, ushort netId, ref ComponentGetState stateEv, out bool excludeReplays)
@@ -89,20 +129,43 @@ internal sealed partial class PvsSystem
         stateEv.State = null;
         stateEv.ExcludeReplays = false;
 
+        // SCM-start
+        /* SCM - Reuse FixtureSystem.OnGetState copies after visibility and recipient checks.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
+        // Fixtures always send the complete geometry, independent of the baseline.
+        // Leave replays and initial snapshots out of the cache (potentially an entire map).
+        var fixtures = comp is FixturesComponent geometry && _cacheFixtures && stateEv.Player != null &&
+                       stateEv.FromTick != GameTick.Zero && !comp.SessionSpecific && !comp.SendOnlyToOwner
+            ? geometry
+            : null;
+        if (fixtures != null && _fixtureSnapshots.TryGetValue(fixtures, out var cached))
+        {
+            excludeReplays = false;
+            return cached;
+        }
+        // SCM-end
+
         _getStateHandlers![netId]?.Invoke(uid, comp, ref Unsafe.As<ComponentGetState, EntityEventBus.Unit>(ref stateEv));
 
         var state = stateEv.State;
         excludeReplays = stateEv.ExcludeReplays;
+        // SCM-start
+        if (fixtures != null && state != null && !excludeReplays)
+            return _fixtureSnapshots.GetOrAdd(fixtures, state);
+        // SCM-end
         return state;
     }
 
     /// <summary>
     /// Variant of <see cref="GetEntityState"/> that includes all entity data, including data that can be inferred implicitly from the entity prototype.
     /// </summary>
-    private EntityState GetFullEntityState(ICommonSession player, EntityUid entityUid, MetaDataComponent meta)
+    // SCM-start
+    private EntityState GetFullEntityState(PvsSession pvsSession, EntityUid entityUid, MetaDataComponent meta)
     {
         var bus = EntityManager.EventBusInternal;
-        var changed = GetComponentChangeList(meta.NetComponents.Count);
+        var player = pvsSession.Session;
+        var changed = GetComponentChangeList(pvsSession, meta.NetComponents.Count);
+        // SCM-end
         var stateEv = new ComponentGetState(player, GameTick.Zero);
 
         HashSet<ushort> netComps = GetNetComponentSet();
@@ -178,8 +241,8 @@ internal sealed partial class PvsSystem
 
                 // Full-state requests must include implicit prototype-backed component data, not just deltas.
                 var state = pvsSession.RequestedFull && session != null
-                    ? GetFullEntityState(session, uid, md)
-                    : GetEntityState(session, uid, fromTick, md);
+                    ? GetFullEntityState(pvsSession, uid, md) // SCM
+                    : GetEntityState(pvsSession, uid, fromTick, md); // SCM
 
                 if (state.Empty)
                 {
@@ -214,7 +277,7 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
                     DebugTools.Assert(md.EntityLastModifiedTick >= md.CreationTick, $"Entity {ToPrettyString(uid)} last modified tick is less than creation tick");
                     DebugTools.Assert(md.EntityLastModifiedTick > fromTick, $"Entity {ToPrettyString(uid)} last modified tick is less than from tick");
 
-                    var state = GetEntityState(session, uid, fromTick, md);
+                    var state = GetEntityState(pvsSession, uid, fromTick, md); // SCM
 
                     if (state.Empty)
                     {
@@ -224,7 +287,7 @@ Entity: {ToPrettyString(uid)}
 Last modified: {md.EntityLastModifiedTick}
 Metadata last modified: {md.LastModifiedTick}
 Transform last modified: {Transform(uid).LastModifiedTick}");
-                        ReturnEntityState(state);
+                        ReturnEntityState(pvsSession, state); // SCM
                         continue;
                     }
 
@@ -242,11 +305,11 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
                     DebugTools.Assert(md.EntityLastModifiedTick >= md.CreationTick, $"Entity {ToPrettyString(uid)} last modified tick is less than creation tick");
                     DebugTools.Assert(md.EntityLastModifiedTick > fromTick, $"Entity {ToPrettyString(uid)} last modified tick is less than from tick");
 
-                    var state = GetEntityState(session, uid, fromTick, md);
+                    var state = GetEntityState(pvsSession, uid, fromTick, md); // SCM
                     if (!state.Empty)
                         AddOrderedState(pvsSession, state, md, ref chunkStates);
                     else
-                        ReturnEntityState(state);
+                        ReturnEntityState(pvsSession, state); // SCM
                 }
             }
         }

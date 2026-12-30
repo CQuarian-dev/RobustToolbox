@@ -73,7 +73,13 @@ public partial class SharedPhysicsSystem
 
     private void OnPhysicsGetState(EntityUid uid, PhysicsComponent component, ref ComponentGetState args)
     {
-        if (args.FromTick > component.CreationTick)
+        // SCM-start
+        /* SCM - Preserve forces applied after the solver's ClearForces pass.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
+        // ApplyForce can also change torque without marking either field.
+        var pendingForce = _netMan.IsServer && (component.Force != Vector2.Zero || component.Torque != 0f);
+        // SCM-end
+        if (!pendingForce && args.FromTick > component.CreationTick) // SCM
         {
             var aspects = EntityManager.GetModifiedAspects(component, args.FromTick);
 

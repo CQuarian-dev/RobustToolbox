@@ -31,6 +31,10 @@ internal sealed partial class PvsSystem
         {
             var memoryRegion = CreateSessionDataMemory();
             PlayerData[session] = pvsSession = new(session, memoryRegion, SentHistorySize);
+            // SCM-start
+            if (_sweepsEnabled)
+                ScheduleFirstSweep(pvsSession);
+            // SCM-end
         }
 
         return pvsSession;
@@ -41,16 +45,43 @@ internal sealed partial class PvsSystem
         UpdateSession(session);
 
         if (CullingEnabled && !session.DisableCulling)
+        {
+            if (!session.RequestedFull)
+                SweepEvictions(session);
+
             GetEntityStates(session);
+        }
         else
+        {
+            // SCM-start
+            // -- без отсечения ничего не эвиктится, а отложенное удаление стёрло бы то, что шлёт это состояние
+            session.Evicted.Clear();
+            session.EvictedRoots.Clear();
+            // SCM-end
             GetAllEntityStates(session);
+        }
 
         _playerManager.GetPlayerStates(session.FromTick, session.PlayerStates);
-        GetDeletions(session);
+        BuildDeletions(session); // SCM
 
         // lastAck varies with each client based on lag and such, we can't just make 1 global state and send it to everyone
 
-        DebugTools.Assert(session.States.Select(x=> x.NetEntity).ToHashSet().Count == session.States.Count);
+        // SCM-start
+#if DEBUG
+        if (session.States.Count > 1)
+        {
+            // VerifySessionData is finished with this scratch set. Don't retain a full unculled snapshot.
+            var unique = session.ToSendSet;
+            if (session.States.Count > unique.Capacity)
+                unique = new HashSet<NetEntity>(session.States.Count);
+            else
+                unique.Clear();
+
+            foreach (var entity in session.States)
+                DebugTools.Assert(unique.Add(entity.NetEntity));
+        }
+#endif
+        // SCM-end
         var state = new GameState(
             session.FromTick,
             _gameTiming.CurTick,
@@ -64,40 +95,6 @@ internal sealed partial class PvsSystem
                                           || _gameTiming.CurTick > session.LastReceivedAck + (uint) ForceAckThreshold;
 
         return state;
-    }
-
-    private void GetDeletions(PvsSession session)
-    {
-        DebugTools.AssertEqual(session.Deletions.Count, 0);
-
-        // A full state replaces everything the client has, so it doesn't need any deletions.
-        if (session.FromTick == GameTick.Zero)
-            return;
-        var history = session.DeletionHistory;
-        var acked = 0;
-        while (acked < history.Count && history[acked].Tick <= session.FromTick)
-        {
-            acked++;
-        }
-
-        history.RemoveRange(0, acked);
-
-        if (CullingEnabled && !session.DisableCulling)
-        {
-            foreach (var (_, entity) in history)
-            {
-                session.Deletions.Add(entity);
-            }
-
-            return;
-        }
-
-        // Replays and sessions without culling don't track which entities they were sent.
-        for (var i = 0; i < _deletedTick.Count; i++)
-        {
-            if (_deletedTick[i] > session.FromTick)
-                session.Deletions.Add(_deletedEntities[i]);
-        }
     }
 
     private void UpdateSession(PvsSession session)
@@ -182,6 +179,10 @@ internal sealed partial class PvsSystem
     {
         if (e.NewStatus == SessionStatus.Disconnected)
             _disconnected.Add(e.Session);
+        // SCM-start
+        else if (e.NewStatus == SessionStatus.InGame)
+            PrepareSendWorker(true);
+        // SCM-end
     }
     
     private void ResizeSendHistory(PvsSession session)

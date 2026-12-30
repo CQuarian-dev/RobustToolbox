@@ -136,7 +136,10 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         private ArraySegment<byte> _currentBuffer;
 
-        public override bool CanRead => true;
+        // SCM-start
+        private int _disposed;
+        public override bool CanRead => Volatile.Read(ref _disposed) == 0;
+        // SCM-end
 
         public ReceiveStream(ChannelReader<ArraySegment<byte>> bufferChannel)
         {
@@ -145,6 +148,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override int Read(Span<byte> buffer)
         {
+            ObjectDisposedException.ThrowIf(!CanRead, this); // SCM
             var read = 0;
             var remainingSpan = buffer;
 
@@ -180,6 +184,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             Memory<byte> buffer,
             CancellationToken cancellationToken = default)
         {
+            ObjectDisposedException.ThrowIf(!CanRead, this); // SCM
             var read = 0;
             var remainingSpan = buffer;
 
@@ -235,6 +240,15 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
             return _bufferChannel.TryRead(out _currentBuffer);
         }
+
+        // SCM-start
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Interlocked.Exchange(ref _disposed, 1);
+            base.Dispose(disposing);
+        }
+        // SCM-end
     }
 
     protected abstract class ChunkedSendStream : SaneStream
@@ -245,11 +259,13 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         private readonly byte[] _headerBuffer = new byte[MaxHeaderSize];
         private readonly byte[] _dataBuffer = new byte[BufferSize];
-        private bool _disposed;
         private bool _isFirstTransmission = true;
         private int _bufferPos;
 
-        public override bool CanWrite => true;
+        // SCM-start
+        private int _disposed;
+        public override bool CanWrite => Volatile.Read(ref _disposed) == 0;
+        // SCM-end
 
         public ChunkedSendStream(BaseTransferImpl parent, long id, string key)
         {
@@ -265,7 +281,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
 
             while (buffer.Length > 0)
             {
@@ -287,7 +303,7 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             ReadOnlyMemory<byte> buffer,
             CancellationToken cancellationToken = default)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
 
             while (buffer.Length > 0)
             {
@@ -307,11 +323,13 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
 
         public override void Flush()
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
             FlushAsync().Wait();
         }
 
         public override async Task FlushAsync(CancellationToken cancellationToken)
         {
+            ObjectDisposedException.ThrowIf(!CanWrite, this); // SCM
             await FlushAsync(finish: false, cancellationToken).ConfigureAwait(false);
         }
 
@@ -374,38 +392,58 @@ internal abstract class BaseTransferImpl(ISawmill sawmill, BaseTransferManager p
             ArraySegment<byte> buffer,
             CancellationToken cancellationToken);
 
+        // SCM-start
+        /* SCM - Transfer disposal - Only the first close sends the final chunk.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
         protected override void Dispose(bool disposing)
         {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            FlushAsync(finish: true).AsTask().Wait();
+            FinishAsync().AsTask().Wait();
         }
 
-        public override async ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             GC.SuppressFinalize(this);
-
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            await FlushAsync(finish: true).ConfigureAwait(false);
+            return FinishAsync();
         }
+
+        private ValueTask FinishAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return ValueTask.CompletedTask;
+
+            return FlushAsync(finish: true);
+        }
+        // SCM-end
 
         ~ChunkedSendStream()
         {
+            if (Parent == null) // SCM - Construction failed before the stream was ready.
+                return;
+
             // Have to do this so the stream isn't permanently hanging on the receiving side.
-            FlushAsync(finish: true).AsTask().Wait();
+            try
+            {
+                FinishAsync().AsTask().Wait(); // SCM
+            }
+            catch (Exception)
+            {
+                // A throw from a finalizer would kill the process, and a dead connection has no receiving side.
+            }
         }
     }
 
     public virtual void Dispose()
     {
+        CompleteReceivingChannels();
+    }
+
+    /// <summary>Ends every incoming transfer, so nothing waits on data that can't arrive.</summary>
+    /// <param name="error">Set when the transfers were cut short, so a reader can't take a partial file for a whole one.</param>
+    protected void CompleteReceivingChannels(Exception? error = null)
+    {
         foreach (var channel in _receivingChannels.Values)
         {
-            channel.Complete();
+            channel.TryComplete(error);
         }
     }
 

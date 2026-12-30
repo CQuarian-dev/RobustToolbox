@@ -1,3 +1,9 @@
+// SCM-start
+using System;
+using System.Diagnostics;
+using System.Text;
+using Robust.Shared.Prototypes;
+// SCM-end
 using Robust.Server.Console;
 using Robust.Server.Player;
 using Robust.Shared.IoC;
@@ -26,29 +32,83 @@ public sealed partial class GamePrototypeLoadManager : SharedPrototypeLoadManage
         _sawmill = _logManager.GetSawmill("adminbus");
     }
 
+    // SCM-start
+    private long _attempt;
+
     public override void SendGamePrototype(string prototype)
     {
-        var msg = new GamePrototypeLoadMessage { PrototypeData = prototype };
-        if (TryLoadPrototypeData(prototype))
-            _netManager.ServerSendToAll(msg);
+        Upload(new GamePrototypeLoadMessage { PrototypeData = prototype }, null);
     }
 
     protected override void LoadPrototypeData(GamePrototypeLoadMessage message)
     {
-        var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-        if (_controller.CanCommand(player, "loadprototype"))
+        Upload(message, message.MsgChannel);
+    }
+
+    private void Upload(GamePrototypeLoadMessage message, INetChannel? sender)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var gc = GC.GetTotalPauseDuration();
+        var source = sender == null
+            ? "source=server"
+            : $"source=client name={PrototypeUploadDiagnostics.OneLine(sender.UserName, 96)} userId={sender.UserId}";
+        var data = message.PrototypeData;
+        var header = $"Prototype upload attempt={++_attempt} {source} bytes={Encoding.UTF8.GetByteCount(data)}";
+        _sawmill.Info("{Header:l} started", header);
+
+        var result = "failed";
+        var diagnostics = new PrototypeUploadDiagnostics();
+        try
         {
-            if (TryLoadPrototypeData(message.PrototypeData))
+            if (sender != null && (!_playerManager.TryGetSessionByChannel(sender, out var player) ||
+                                   !_controller.CanCommand(player, "loadprototype")))
             {
-                _netManager.ServerSendToAll(message); // everyone load it up!
-                _sawmill.Info($"Loaded adminbus prototype data from {player.Name}.");
+                result = "denied";
+                sender.Disconnect("Sent prototype message without permission!");
+                return;
             }
+
+            if (!TryLoadPrototypeData(data, diagnostics, out var clientData))
+            {
+                result = "rejected";
+                return;
+            }
+
+            // The server has already applied the change if distribution fails.
+            result = "broadcast_failed";
+            message.PrototypeData = clientData;
+            _netManager.ServerSendToAll(message);
+            result = "accepted";
         }
-        else
+        catch (Exception e)
         {
-            message.MsgChannel.Disconnect("Sent prototype message without permission!");
+            diagnostics.Failure = e;
+            throw;
+        }
+        finally
+        {
+            var elapsed = Stopwatch.GetElapsedTime(start);
+            var pause = GC.GetTotalPauseDuration() - gc;
+            var details = $"result={result} total={elapsed.TotalMilliseconds:F2}ms gc={pause.TotalMilliseconds:F2}ms " +
+                          $"count={diagnostics.Count} ids=[{diagnostics.Ids}]";
+            if (result == "denied")
+                details += " reason=loadprototype_permission";
+            else if (diagnostics.Failure is { } failure)
+                details += $" rollback={diagnostics.Rollback} reason={PrototypeUploadDiagnostics.OneLine(failure.GetBaseException().Message, 320)}";
+            else
+                details += $" parse={diagnostics.ParseMs:F2}ms read={diagnostics.ReadMs:F2}ms freeze={diagnostics.FreezeMs:F2}ms " +
+                           $"categories={diagnostics.CategoriesMs:F2}ms events={diagnostics.EventsMs:F2}ms";
+
+            var level = result switch
+            {
+                "accepted" => LogLevel.Info,
+                "denied" => LogLevel.Warning,
+                _ => LogLevel.Error,
+            };
+            _sawmill.Log(level, diagnostics.Failure, "{Header:l} {Details:l}", header, details);
         }
     }
+    // SCM-end
 
     internal void SendToNewUser(INetChannel channel)
     {
@@ -58,7 +118,7 @@ public sealed partial class GamePrototypeLoadManager : SharedPrototypeLoadManage
         // Just dump all the prototypes on connect, before them missing could be an issue.
         var msg = new GamePrototypeLoadMessage
         {
-            PrototypeData = string.Join("\n\n", LoadedPrototypes)
+            PrototypeData = CombinedUploads() // SCM
         };
         channel.SendMessage(msg);
     }

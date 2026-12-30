@@ -19,11 +19,10 @@ public interface IParallelManager
     /// </summary>
     void AddAndInvokeParallelCountChanged(Action changed);
 
-    /// <summary>
-    /// Takes in a job that gets flushed.
-    /// </summary>
-    /// <param name="job"></param>
+    // SCM-start
+    /// <summary>Queue one job. The caller owns the returned completion handle.</summary>
     WaitHandle Process(IRobustJob job);
+    // SCM-end
 
     public void ProcessNow(IRobustJob job);
 
@@ -65,9 +64,28 @@ public interface IParallelManager
     WaitHandle Process(IParallelBulkRobustJob jobs, int amount);
 }
 
+// SCM-start
+/// <summary>Single owner. Join exactly once, then discard the reference.</summary>
+internal interface IParallelCompletion
+{
+    void WaitAndReturn();
+}
+// SCM-end
+
 internal interface IParallelManagerInternal : IParallelManager
 {
     void Initialize();
+
+    // SCM-start
+    // A synchronous implementation has no outstanding work to join.
+    IParallelCompletion? ProcessTracked(IParallelRangeRobustJob job, int amount)
+    {
+        if (amount > 0)
+            job.ExecuteRange(0, amount);
+
+        return null;
+    }
+    // SCM-end
 }
 
 internal sealed partial class ParallelManager : IParallelManagerInternal
@@ -110,14 +128,6 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
         changed();
     }
 
-    private InternalJob GetJob(IRobustJob job)
-    {
-        var robustJob = _jobPool.Get();
-        robustJob.Event.Reset();
-        robustJob.Set(_sawmill, job, _jobPool);
-        return robustJob;
-    }
-
     private InternalParallelRangeJob GetParallelJob(
         IParallelRangeRobustJob job,
         int start,
@@ -131,25 +141,30 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
 
     private void UpdateCVar(int value)
     {
-        var oldCount = ParallelProcessCount;
-        ThreadPool.GetAvailableThreads(out var oldWorker, out var oldCompletion);
-        ParallelProcessCount = value == 0 ? oldWorker : value;
+        // SCM-start
+        // Only limit engine parallel loops. Idle workers fluctuate and the pool is shared with unrelated tasks.
+        var count = value > 0 ? value : Environment.ProcessorCount;
+        if (count == ParallelProcessCount)
+            return;
 
-        if (oldCount != ParallelProcessCount)
-        {
-            ParallelCountChanged?.Invoke();
-            ThreadPool.SetMaxThreads(ParallelProcessCount, oldCompletion);
-        }
+        ParallelProcessCount = count;
+        ParallelCountChanged?.Invoke();
+        // SCM-end
     }
 
     /// <inheritdoc/>
     public WaitHandle Process(IRobustJob job)
     {
-        var subJob = GetJob(job);
+        // SCM-start
+        // The caller may still be waiting when the pooled wrapper is reused.
+        var completion = new ManualResetEvent(false);
+        var subJob = _jobPool.Get();
+        subJob.Set(_sawmill, job, completion, _jobPool);
+        // SCM-end
         // From what I can tell preferLocal is more of a !forceGlobal flag.
         // Also UnsafeQueue should be fine as long as we don't use async locals.
         ThreadPool.UnsafeQueueUserWorkItem(subJob, true);
-        return subJob.Event.WaitHandle;
+        return completion; // SCM
     }
 
     public void ProcessNow(IRobustJob job)
@@ -186,9 +201,7 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
             return;
         }
 
-        var tracker = InternalProcess(job, amount);
-        tracker.Event.WaitHandle.WaitOne();
-        _trackerPool.Return(tracker);
+        ProcessTracked(job, amount).WaitAndReturn(); // SCM
     }
 
     public void ProcessSerialNow(IParallelRangeRobustJob jobs, int amount)
@@ -205,15 +218,23 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
         return tracker.Event.WaitHandle;
     }
 
-    /// <summary>
-    /// Runs a parallel job internally. Used so we can pool the tracker task for ProcessParallelNow
-    /// and not rely on external callers to return it where they don't want to wait.
-    /// </summary>
-    private ParallelTracker InternalProcess(IParallelRangeRobustJob job, int amount)
+    // SCM-start
+    public IParallelCompletion ProcessTracked(IParallelRangeRobustJob job, int amount)
+    {
+        var tracker = _trackerPool.Get();
+        tracker.Owner = _trackerPool;
+        // Materialize the kernel event before a worker can signal a reusable tracker.
+        _ = tracker.Event.WaitHandle;
+        return InternalProcess(job, amount, tracker);
+    }
+
+    private ParallelTracker InternalProcess(IParallelRangeRobustJob job, int amount, ParallelTracker? tracker = null)
     {
         var batches = (int) MathF.Ceiling(amount / (float) job.BatchSize);
         var batchSize = job.BatchSize;
-        var tracker = _trackerPool.Get();
+        // Public Process hands out a WaitHandle that may outlive this pass. Never recycle it.
+        tracker ??= new ParallelTracker();
+        // SCM-end
 
         // Need to set this up front to avoid firing too early.
         tracker.Event.Reset();
@@ -249,15 +270,18 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
         private ISawmill _sawmill = default!;
         private IRobustJob _robust = default!;
 
-        public readonly ManualResetEventSlim Event = new();
+        // SCM-start
+        private ManualResetEvent _completion = default!;
         private ObjectPool<InternalJob> _parentPool = default!;
 
-        public void Set(ISawmill sawmill, IRobustJob job, ObjectPool<InternalJob> parentPool)
+        public void Set(ISawmill sawmill, IRobustJob job, ManualResetEvent completion, ObjectPool<InternalJob> parentPool)
         {
             _sawmill = sawmill;
             _robust = job;
+            _completion = completion;
             _parentPool = parentPool;
         }
+        // SCM-end
 
         public void Execute()
         {
@@ -271,7 +295,19 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
             }
             finally
             {
-                Event.Set();
+                // SCM-start
+                var completion = _completion;
+                _completion = default!;
+                _robust = default!;
+                try
+                {
+                    completion.Set();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The caller stopped waiting and released its handle.
+                }
+                // SCM-end
                 _parentPool.Return(this);
             }
         }
@@ -321,9 +357,13 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
             }
             finally
             {
-                // Task is done, so tell the tracker that it has one less task to process.
-                // And of course return the job to the pool.
-                _tracker.Set();
+                // SCM-start
+                // An idle wrapper must not keep the previous job's buffers or wait handle alive.
+                var tracker = _tracker;
+                _tracker = default!;
+                _robust = default!;
+                tracker.Set();
+                // SCM-end
                 _parentPool.Return(this);
             }
         }
@@ -333,10 +373,22 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
     /// Tracks jobs internally. This is because WaitHandle has a max limit of 64 tasks.
     /// So we'll just decrement PendingTasks in lieu.
     /// </summary>
-    private sealed class ParallelTracker
+    private sealed class ParallelTracker : IParallelCompletion // SCM
     {
         public readonly ManualResetEventSlim Event = new();
         public int PendingTasks;
+
+        // SCM-start
+        public ObjectPool<ParallelTracker>? Owner;
+
+        public void WaitAndReturn()
+        {
+            var owner = Owner ?? throw new InvalidOperationException("The job was already joined.");
+            Event.WaitHandle.WaitOne();
+            Owner = null;
+            owner.Return(this);
+        }
+        // SCM-end
 
         /// <summary>
         /// Marks the tracker as having 1 less pending task.

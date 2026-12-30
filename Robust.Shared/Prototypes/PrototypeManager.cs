@@ -365,7 +365,8 @@ namespace Robust.Shared.Prototypes
         private void ReloadPrototypes(
             Dictionary<Type, HashSet<string>> modified,
             Dictionary<Type, HashSet<string>>? removed,
-            bool throwOnFailure)
+            bool throwOnFailure,
+            PrototypeUpload? upload = null) // SCM
         {
             using var loadScope = BeginPrototypeLoadScope();
             var prototypeTypeOrder = modified.Keys.ToList();
@@ -482,13 +483,19 @@ namespace Robust.Shared.Prototypes
                         id,
                         kindData.Results[id],
                         SerializationHookContext.DontSkipHooks,
-                        throwOnFailure);
+                        throwOnFailure || upload != null); // SCM
+                    // SCM-start
                     if (prototype == null)
-                        continue;
+                    {
+                        // Reloading an abstract mapping does not remove a published instance on clients.
+                        if (upload != null && kindData.Instances.ContainsKey(id))
+                            throw new PrototypeLoadException($"Cannot make live {kind.Name}({id}) abstract during an upload.");
 
-                    kindData.UnfrozenInstances ??= kindData.Instances.ToDictionary();
-                    kindData.UnfrozenInstances[id] = prototype;
+                        continue;
+                    }
+
                     modifiedInstances.Add(id, prototype);
+                    // SCM-end
                 }
 
                 if (modifiedInstances.Count == 0)
@@ -505,10 +512,41 @@ namespace Robust.Shared.Prototypes
                     ValidatePrototype(kindData.Type, id, kindData.Results[id], validationContext);
             }
 
-            Freeze(modifiedKinds);
+            // SCM-start
+            var diagnostics = upload?.Diagnostics;
+            if (diagnostics != null)
+                diagnostics.ReadMs = diagnostics.NextPhase();
 
-            if (modifiedKinds.Any(x => x.Type == typeof(EntityPrototype) || x.Type == typeof(EntityCategoryPrototype)))
+            // Do not touch the live instance and variant indexes until every kind has passed validation.
+            if (upload != null)
+            {
+                upload.Publishing = true;
+                foreach (var (kind, ids) in upload.Variants)
+                    RegisterVariantCollection(kind, ids);
+            }
+
+            foreach (var kind in modifiedKinds)
+            {
+                kind.UnfrozenInstances ??= kind.Instances.ToDictionary();
+                foreach (var (id, prototype) in byType[kind.Type].Modified)
+                    kind.UnfrozenInstances[id] = prototype;
+            }
+
+            var previous = upload != null && !modified.ContainsKey(typeof(EntityCategoryPrototype)) &&
+                           byType.ContainsKey(typeof(EntityPrototype))
+                ? _kinds[typeof(EntityPrototype)].Instances
+                : null;
+            Freeze(modifiedKinds);
+            if (diagnostics != null)
+                diagnostics.FreezeMs = diagnostics.NextPhase();
+
+            if (previous != null)
+                UpdateUploadCategories(byType[typeof(EntityPrototype)].Modified, previous);
+            else if (byType.ContainsKey(typeof(EntityPrototype)) || byType.ContainsKey(typeof(EntityCategoryPrototype)))
                 UpdateCategories();
+            if (diagnostics != null)
+                diagnostics.CategoriesMs = diagnostics.NextPhase();
+            // SCM-end
 
             var modifiedTypes = new HashSet<Type>(byType.Keys);
             if (removed != null)
@@ -517,6 +555,10 @@ namespace Robust.Shared.Prototypes
             var ev = new PrototypesReloadedEventArgs(modifiedTypes, byType, removed);
             PrototypesReloaded?.Invoke(ev);
             _entMan.EventBus.RaiseEvent(EventSource.Local, ev);
+            // SCM-start
+            if (diagnostics != null)
+                diagnostics.EventsMs = diagnostics.NextPhase();
+            // SCM-end
         }
 
         private void ValidatePrototype(
@@ -1261,7 +1303,7 @@ namespace Robust.Shared.Prototypes
 
             private void FreezeDirect<T>()
             {
-                var dict = new Dictionary<string, T>();
+                var dict = new Dictionary<string, T>(Instances.Count); // SCM
                 foreach (var (id, instance) in Instances)
                 {
                     dict.Add(id, (T) instance);

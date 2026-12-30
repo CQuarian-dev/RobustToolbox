@@ -79,8 +79,10 @@ public abstract partial class SharedPhysicsSystem
             velocityConstraint.NormalMass = System.Numerics.Vector4.Zero;
 
             ref var positionConstraint = ref positionConstraints[i];
-            positionConstraint.IndexA = bodyA.IslandIndex[island.Index];
-            positionConstraint.IndexB = bodyB.IslandIndex[island.Index];
+            // SCM-start
+            positionConstraint.IndexA = velocityConstraint.IndexA;
+            positionConstraint.IndexB = velocityConstraint.IndexB;
+            // SCM-end
             (positionConstraint.InvMassA, positionConstraint.InvMassB) = (invMassA, invMassB);
             positionConstraint.LocalCenterA = bodyA.LocalCenter;
             positionConstraint.LocalCenterB = bodyB.LocalCenter;

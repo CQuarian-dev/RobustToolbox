@@ -19,14 +19,18 @@ internal sealed partial class PvsSystem
     {
         DebugTools.AssertNull(_sendTask);
         _sendTick = _gameTiming.CurTick;
+        // SCM-start
+        if (_sendJob.Count == 0)
+            return;
+        // SCM-end
 
         if (_async)
         {
-            _sendTask = _parallelManager.Process(_sendJob, _sendJob.Count);
+            _sendTask = StartPvsJob(_sendWork, _sendJob, _sendJob.Count); // SCM
             return;
         }
 
-        using var _ = Histogram.WithLabels("Send States").NewTimer();
+        using var _ = (_sendHistogram ??= Histogram.WithLabels("Send States")).NewTimer(); // SCM
         _parallelManager.ProcessNow(_sendJob, _sendJob.Count);
     }
 
@@ -39,10 +43,9 @@ internal sealed partial class PvsSystem
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (data.Session.Channel is not DummyChannel)
         {
-            if (!data.Session.Channel.IsConnected)
+            if (!data.Session.Channel.IsConnected || stateStream == null) // SCM - serialization may have failed.
                 return;
 
-            DebugTools.AssertNotNull(stateStream);
             using var payload = ZStdPayload.Create(stateStream, ctx, MsgState.CompressionThreshold);
             var msg = new MsgState
             {
@@ -77,10 +80,12 @@ internal sealed partial class PvsSystem
         }
     }
 
-    private record struct PvsSendJob(PvsSystem _pvs) : IParallelRobustJob
+    // SCM-start
+    private sealed class PvsSendJob(PvsSystem pvs) : IParallelRobustJob
     {
+        private readonly PvsSystem _pvs = pvs;
         public int BatchSize => 1;
-        private PvsSystem _pvs = _pvs;
+        // SCM-end
         public int Count => _pvs._sessions.Length;
 
         public void Execute(int index)

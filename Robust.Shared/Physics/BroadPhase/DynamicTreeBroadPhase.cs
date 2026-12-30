@@ -130,10 +130,27 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
 
     public void QueryRay<TState>(ref TState state, DynamicTree<FixtureProxy>.RayQueryCallbackDelegate<TState> callback, in Ray ray, bool approx = false)
     {
+        // SCM-start
+        QueryRay(ref state, callback, ray, approx, float.PositiveInfinity);
+    }
+
+    void IBroadPhase.QueryRay(DynamicTree<FixtureProxy>.RayQueryCallbackDelegate callback, in Ray ray, float maxLength)
+    {
+        // Preserve the unbounded traversal for parallel slabs (0 * infinity on an exact edge).
+        if (!float.IsNormal(ray.Direction.X) || !float.IsNormal(ray.Direction.Y))
+            maxLength = float.PositiveInfinity;
+
+        QueryRay(ref callback, RayQueryDelegateCallbackInst, ray, false, maxLength);
+    }
+
+    private void QueryRay<TState>(ref TState state, DynamicTree<FixtureProxy>.RayQueryCallbackDelegate<TState> callback,
+        in Ray ray, bool approx, float maxLength)
+    {
         var tuple = (state, callback, _tree, approx ? null : _extractAabb, ray);
-        _tree.RayCast(ref tuple, DelegateCache<TState>.RayQueryState, ray);
+        _tree.RayCast(ref tuple, DelegateCache<TState>.RayQueryState, ray, maxLength);
         state = tuple.state;
     }
+    // SCM-end
 
     public void Rebuild(bool fullBuild)
     {

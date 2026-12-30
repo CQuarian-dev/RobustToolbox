@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using Stopwatch = System.Diagnostics.Stopwatch; // SCM
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net;
@@ -267,6 +268,7 @@ namespace Robust.Shared.Network
             SynchronizeNetTime();
 
             IsServer = isServer;
+            EncryptionWaits = isServer ? new EncryptionQueueMonitor(_mainThreadId, _logger, _prof) : null; // SCM
 
             _config.OnValueChanged(CVars.NetLidgrenLogWarning, LidgrenLogWarningChanged);
             _config.OnValueChanged(CVars.NetLidgrenLogError, LidgrenLogErrorChanged);
@@ -622,8 +624,57 @@ namespace Robust.Shared.Network
             _initialized = false;
         }
 
+        // SCM-start
+        // One sample per ProcessPackets call. Keep raw timestamps and types only, never packet contents.
+        internal struct PacketTimings
+        {
+            private long _total;
+            private long _handlers;
+            private long _max;
+            private long _maxHandler;
+            private int _index;
+            private NetIncomingMessageType _kind;
+            private Type? _type;
+
+            internal void Record(int index, NetIncomingMessageType kind, Type? type, long start, long handlerStart, long end)
+            {
+                var elapsed = end - start;
+                var handler = handlerStart == 0 ? 0 : end - handlerStart;
+                _total += elapsed;
+                _handlers += handler;
+                if (elapsed <= _max)
+                    return;
+
+                _max = elapsed;
+                _maxHandler = handler;
+                _index = index;
+                _kind = kind;
+                _type = type;
+            }
+
+            internal void Report(ISawmill log, GameTick tick, int count, TimeSpan elapsed, TimeSpan initialPause)
+            {
+                if (elapsed.TotalMilliseconds < 100)
+                    return;
+
+                var pause = GC.GetTotalPauseDuration() - initialPause;
+                var name = _type?.Name ?? (_index == 0 ? "none" : _kind.ToString());
+                static double Ms(long ticks) => Stopwatch.GetElapsedTime(0, ticks).TotalMilliseconds;
+
+                log.Warning($"Slow packet processing tick={tick} count={count} total={elapsed.TotalMilliseconds:F2} ms " +
+                            $"dispatch={Ms(_total):F2} ms handlers={Ms(_handlers):F2} ms GC={pause.TotalMilliseconds:F2} ms " +
+                            $"slowest={name} index={_index} max={Ms(_max):F2} ms handler={Ms(_maxHandler):F2} ms");
+            }
+        }
+        // SCM-end
+
         public void ProcessPackets()
         {
+            // SCM-start
+            var timings = new PacketTimings();
+            var batchStart = IsServer ? Stopwatch.GetTimestamp() : 0;
+            var initialPause = IsServer ? GC.GetTotalPauseDuration() : default;
+            // SCM-end
             var sentMessages = 0L;
             var recvMessages = 0L;
             var sentBytes = 0L;
@@ -648,7 +699,13 @@ namespace Robust.Shared.Network
                 while ((msg = peer.Peer.ReadMessage()) != null)
                 {
                     countProcessed += 1;
-                    switch (msg.MessageType)
+                    // SCM-start
+                    var start = IsServer ? Stopwatch.GetTimestamp() : 0;
+                    var kind = msg.MessageType;
+                    Type? type = null;
+                    long handlerStart = 0;
+                    // SCM-end
+                    switch (kind) // SCM
                     {
                         case NetIncomingMessageType.VerboseDebugMessage:
                             _logger.Debug("{PeerAddress}: {Message}", peer.Peer.Configuration.LocalAddress,
@@ -671,16 +728,18 @@ namespace Robust.Shared.Network
                             break;
 
                         case NetIncomingMessageType.ConnectionApproval:
+                            handlerStart = start; // SCM
                             HandleApproval(msg);
                             recycle = false;
                             break;
 
                         case NetIncomingMessageType.Data:
                             countDataProcessed += 1;
-                            recycle = DispatchNetMessage(msg);
+                            recycle = DispatchNetMessage(msg, out type, out handlerStart); // SCM
                             break;
 
                         case NetIncomingMessageType.StatusChanged:
+                            handlerStart = start; // SCM
                             HandleStatusChanged(peer, msg);
                             break;
 
@@ -691,6 +750,11 @@ namespace Robust.Shared.Network
                                 msg.MessageType);
                             break;
                     }
+
+                    // SCM-start
+                    if (IsServer)
+                        timings.Record(countProcessed, kind, type, start, handlerStart, Stopwatch.GetTimestamp());
+                    // SCM-end
 
                     if (recycle)
                     {
@@ -733,6 +797,11 @@ namespace Robust.Shared.Network
 
             _prof.WriteValue("Count Processed", countProcessed);
             _prof.WriteValue("Count Data Processed", countDataProcessed);
+
+            // SCM-start
+            if (IsServer)
+                timings.Report(_logger, _timing.CurTick, countProcessed, Stopwatch.GetElapsedTime(batchStart), initialPause);
+            // SCM-end
 
             /*
             MessagesUnsentMetrics.Set(unsent);
@@ -923,7 +992,7 @@ namespace Robust.Shared.Network
             {
                 _awaitingStatusChange.Remove(sender);
                 resume.Item1.Dispose();
-                resume.Item2.SetResult(reason);
+                resume.Item2.TrySetResult(reason); // SCM
                 return;
             }
 
@@ -1034,8 +1103,12 @@ namespace Robust.Shared.Network
             channel.Disconnect(reason);
         }
 
-        private bool DispatchNetMessage(NetIncomingMessage msg)
+        // SCM-start
+        private bool DispatchNetMessage(NetIncomingMessage msg, out Type? type, out long handlerStart)
         {
+            type = null;
+            handlerStart = 0;
+            // SCM-end
             DebugTools.Assert(msg.SenderConnection != null);
 
             var peer = msg.SenderConnection.Peer;
@@ -1068,6 +1141,7 @@ namespace Robust.Shared.Network
                 var (cancel, tcs) = info;
                 _awaitingData.Remove(msg.SenderConnection);
                 cancel.Dispose();
+                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // SCM
                 tcs.TrySetResult(msg);
                 return false;
             }
@@ -1126,7 +1200,7 @@ namespace Robust.Shared.Network
                 return true;
             }
 
-            var type = entry.Type;
+            type = entry.Type; // SCM
 
             var instance = (NetMessage) Activator.CreateInstance(type)!;
             instance.MsgChannel = channel;
@@ -1158,6 +1232,7 @@ namespace Robust.Shared.Network
 
             try
             {
+                handlerStart = IsServer ? Stopwatch.GetTimestamp() : 0; // SCM
                 entry.Callback!.Invoke(instance);
             }
             catch (Exception e)

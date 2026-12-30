@@ -503,6 +503,13 @@ public sealed partial class EntityDeserializer :
     {
         _stopwatch.Restart();
 
+        // SCM-start
+        var count = YamlEntities.Count;
+        Result.Entities.EnsureCapacity(count);
+        UidMap.EnsureCapacity(count);
+        Entities.EnsureCapacity(count);
+        // SCM-end
+
         foreach (var (protoId, ents) in Prototypes)
         {
             var proto = protoId == string.Empty
@@ -821,6 +828,7 @@ public sealed partial class EntityDeserializer :
     private void BuildEntityHierarchy()
     {
         _stopwatch.Restart();
+        SortedEntities.EnsureCapacity(Result.Entities.Count); // SCM
         var processed = new HashSet<EntityUid>(Result.Entities.Count);
 
         foreach (var ent in Result.Entities)

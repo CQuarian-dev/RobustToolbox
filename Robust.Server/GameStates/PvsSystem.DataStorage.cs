@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Threading;
@@ -54,7 +53,7 @@ internal sealed partial class PvsSystem
     /// </remarks>
     private PvsIndex _dataFreeListHead;
 
-    private WaitHandle? _deletionTask;
+    private IParallelCompletion? _deletionTask; // SCM
 
     /// <summary>
     /// Expand the size of <see cref="_metadataMemory"/> (and all session data stores) one iteration.
@@ -127,7 +126,15 @@ internal sealed partial class PvsSystem
         WaitLeaveTask();
 
         WaitDeletionTask();
+        StopSendWorker(); // SCM
 
+        // SCM-start
+        // A world reset forces a full state for everyone, superseding queued client requests.
+        _fullRequests.Clear();
+        _waitingForFull.Clear();
+        // SCM-end
+
+        _historyClearedThrough = _gameTiming.CurTick; // SCM
         _incomingReturns.Clear();
         _pendingReturns.Clear();
         _deletionJob.ToClear.Clear();
@@ -203,7 +210,16 @@ internal sealed partial class PvsSystem
     private void ClearPlayerPvsData(PvsSession session)
     {
         session.DataMemory.Clear();
+
         session.SentUnculled = false;
+        // SCM-start
+        session.DeletionHistory.Clear();
+        session.LastEnteringSent = 0;
+        // The client is about to receive a full state and drop everything else, so pending evictions are moot.
+        session.Evicted.Clear();
+        session.EvictedRoots.Clear();
+        session.EvictionCursor = 0;
+        // SCM-end
     }
 
     /// <summary>
@@ -326,6 +342,12 @@ internal sealed partial class PvsSystem
 
         WaitDeletionTask();
 
+        // SCM-start
+        // The previous rotation's pending indices are about to be cleared and later reused.
+        // Fall back to global delivery for any older unacknowledged deletions.
+        if (_lastReturn > _historyClearedThrough)
+            _historyClearedThrough = _lastReturn;
+        // SCM-end
         _lastReturn = curTick;
 
         foreach (var index in CollectionsMarshal.AsSpan(_deletionJob.ToClear))
@@ -349,7 +371,7 @@ internal sealed partial class PvsSystem
 
         if (_deletionJob.ToClear.Count > 16)
         {
-            _deletionTask = _parallelManager.Process(_deletionJob, _deletionJob.Count);
+            _deletionTask = StartPvsJob(_deletionWork, _deletionJob, _deletionJob.Count); // SCM
             return;
         }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent; // SCM
 using System.Collections.Generic;
 using Microsoft.Extensions.ObjectPool;
 using Robust.Shared.GameObjects;
@@ -9,7 +10,6 @@ using SharpZstd.Interop;
 namespace Robust.Server.GameStates;
 
 // This partial class contains code for pooling objects to avoid allocations.
-// This file is now blessedly small, so maybe we can just get rid of it.
 internal sealed partial class PvsSystem
 {
     /// <summary>
@@ -20,8 +20,29 @@ internal sealed partial class PvsSystem
     private readonly ObjectPool<List<PvsIndex>> _entDataListPool
         = new DefaultObjectPool<List<PvsIndex>>(new ListPolicy<PvsIndex>(), MaxVisPoolSize);
 
-    private readonly ObjectPool<List<ComponentChange>> _componentChangeListPool
-        = new DefaultObjectPool<List<ComponentChange>>(new ListPolicy<ComponentChange>(), MaxVisPoolSize);
+    // SCM-start
+    // Each session owns its batches until serialization finishes. Retain at most MaxVisPoolSize lists.
+    // Rent 32 slots together so workers touch the shared queue once per batch.
+    // Only the owning serializer sees the chain. Live lists belong to the states,
+    // so any cleared list can fill any vacated slot, regardless of return order.
+    internal sealed class ChangeBatch
+    {
+        public const int Size = 32;
+        public readonly List<ComponentChange>?[] Lists = new List<ComponentChange>[Size];
+        public int InUse;
+        public ChangeBatch? Previous;
+    }
+
+    private readonly ConcurrentQueue<ChangeBatch> _changeBatches = CreateChangeBatches();
+
+    private static ConcurrentQueue<ChangeBatch> CreateChangeBatches()
+    {
+        var pool = new ConcurrentQueue<ChangeBatch>();
+        for (var i = 0; i < MaxVisPoolSize / ChangeBatch.Size; i++)
+            pool.Enqueue(new ChangeBatch());
+        return pool;
+    }
+    // SCM-end
 
     private readonly ObjectPool<HashSet<EntityUid>> _uidSetPool
         = new DefaultObjectPool<HashSet<EntityUid>>(new SetPolicy<EntityUid>(), MaxVisPoolSize);
@@ -71,22 +92,62 @@ internal sealed partial class PvsSystem
         }
     }
 
-    private List<ComponentChange> GetComponentChangeList(int capacity)
+    // SCM-start
+    private List<ComponentChange> GetComponentChangeList(PvsSession session, int capacity)
     {
-        var list = _componentChangeListPool.Get();
+        var batch = session.ChangeLists;
+        if (batch == null || batch.InUse == ChangeBatch.Size)
+        {
+            // A large snapshot can temporarily exceed the shared retention limit.
+            if (!_changeBatches.TryDequeue(out batch))
+                return new List<ComponentChange>(capacity);
+
+            batch.Previous = session.ChangeLists;
+            session.ChangeLists = batch;
+        }
+
+        ref var slot = ref batch.Lists[batch.InUse++];
+        var list = slot;
+        if (list == null)
+            return new List<ComponentChange>(capacity);
+
+        slot = null;
         list.EnsureCapacity(capacity);
         return list;
     }
+
+    private void ReturnBatch(PvsSession session, ChangeBatch batch)
+    {
+        session.ChangeLists = batch.Previous;
+        batch.Previous = null;
+        batch.InUse = 0;
+        _changeBatches.Enqueue(batch);
+    }
+    // SCM-end
 
     private HashSet<ushort> GetNetComponentSet()
     {
         return _netComponentSetPool.Get();
     }
 
-    private void ReturnEntityState(EntityState state)
+    // SCM-start
+    private void ReturnChangeList(PvsSession session, List<ComponentChange> changes)
+    {
+        changes.Clear();
+        if (session.ChangeLists is { InUse: > 0 } batch)
+        {
+            batch.Lists[--batch.InUse] = changes;
+            // Keep one batch for repeated empty deltas until this session finishes.
+            if (batch.InUse == 0 && batch.Previous != null)
+                ReturnBatch(session, batch);
+        }
+    }
+
+    private void ReturnEntityState(PvsSession session, EntityState state)
     {
         if (state.ComponentChanges.Value is List<ComponentChange> changes)
-            _componentChangeListPool.Return(changes);
+            ReturnChangeList(session, changes);
+        // SCM-end
 
         if (state.NetComponents is { } netComps)
         {
@@ -99,9 +160,20 @@ internal sealed partial class PvsSystem
     {
         foreach (var state in session.States)
         {
-            ReturnEntityState(state);
+            ReturnEntityState(session, state); // SCM
         }
 
         session.ClearState();
+        // SCM-start
+        // A state provider may fail before its visibility list is transferred to history.
+        if (session.ToSend is { } pending)
+        {
+            session.ToSend = null;
+            _entDataListPool.Return(pending);
+        }
+
+        while (session.ChangeLists is { } batch)
+            ReturnBatch(session, batch);
+        // SCM-end
     }
 }

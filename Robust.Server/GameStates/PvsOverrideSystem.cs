@@ -7,6 +7,7 @@ using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
 using Robust.Shared.IoC;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Utility;
 
@@ -23,6 +24,61 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     internal HashSet<EntityUid> ForceSend = new();
     internal Dictionary<ICommonSession, HashSet<EntityUid>> SessionOverrides = new();
     internal Dictionary<ICommonSession, HashSet<EntityUid>> SessionForceSend = new();
+
+    /// <summary>
+    /// Grids and maps sent like any other entity, through the chunks a viewer can see, instead of to every session.
+    /// See <see cref="SetRangeLimited"/>.
+    /// </summary>
+    internal readonly HashSet<EntityUid> RangeLimited = new();
+
+    // SCM-start
+    internal readonly Dictionary<EntityUid, EntityUid> DeletionOrigins = new();
+
+    /// <summary>
+    /// Only for new entities private to an isolated map. Imported entities can have pending references elsewhere.
+    /// </summary>
+    public void LimitDeletionToMap(EntityUid uid, EntityUid map) => DeletionOrigins[uid] = map;
+    // SCM-end
+
+    // SCM-start
+    internal bool[]? ShareableStates { get; private set; }
+
+    /// <summary>
+    /// Opt in at startup only for generated states that depend solely on the component and baseline.
+    /// These states must be safe to serialize concurrently without mutation.
+    /// </summary>
+    public void ShareGeneratedState<T>() where T : IComponent, new()
+    {
+        var factory = EntityManager.ComponentFactory;
+        if (!typeof(T).IsDefined(typeof(Robust.Shared.Analyzers.AutoGenerateComponentStateAttribute), false) ||
+            factory.GetRegistration<T>().NetID is not { } id)
+            throw new ArgumentException($"Expected a generated network state for {typeof(T)}");
+
+        RegisterSharedState(id);
+    }
+
+    /// <summary>
+    /// Opt in only when the transform and physics handlers are independent of the receiving player.
+    /// Both handlers use the exact baseline and must never mutate the resulting snapshot.
+    /// </summary>
+    public void ShareMotionStates()
+    {
+        var factory = EntityManager.ComponentFactory;
+        RegisterSharedState(factory.GetRegistration<TransformComponent>().NetID!.Value);
+        RegisterSharedState(factory.GetRegistration<Robust.Shared.Physics.Components.PhysicsComponent>().NetID!.Value);
+    }
+
+    private void RegisterSharedState(ushort id)
+    {
+        var factory = EntityManager.ComponentFactory;
+        // Publish a fresh table so readers never observe a registration in progress.
+        var types = ShareableStates == null
+            ? new bool[factory.NetworkedComponents!.Count]
+            : (bool[]) ShareableStates.Clone();
+        types[id] = true;
+        ShareableStates = types;
+    }
+    // SCM-end
 
     public override void Initialize()
     {
@@ -112,8 +168,31 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
         Clear(entity);
     }
 
+    // SCM-start
+    internal void RemoveStale(EntityUid uid)
+    {
+        _hasOverride.Remove(uid);
+        ForceSend.Remove(uid);
+        GlobalOverride.Remove(uid);
+        RemoveFromSessions(SessionOverrides, uid);
+        RemoveFromSessions(SessionForceSend, uid);
+    }
+
+    private static void RemoveFromSessions(Dictionary<ICommonSession, HashSet<EntityUid>> map, EntityUid uid)
+    {
+        foreach (var (session, set) in map)
+        {
+            if (set.Remove(uid) && set.Count == 0)
+                map.Remove(session);
+        }
+    }
+    // SCM-end
+
     private void Clear(EntityUid uid)
     {
+        RangeLimited.Remove(uid);
+        DeletionOrigins.Remove(uid); // SCM
+
         if (!_hasOverride.Remove(uid))
             return;
 
@@ -138,6 +217,9 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddGlobalOverride(EntityUid uid)
     {
+        if (!Exists(uid)) // SCM
+            return; // SCM
+
         base.AddGlobalOverride(uid);
 
         if (GlobalOverride.Add(uid))
@@ -166,6 +248,9 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </remarks>
     public void AddForceSend(EntityUid uid)
     {
+        if (!Exists(uid)) // SCM
+            return; // SCM
+
         if (ForceSend.Add(uid))
             _hasOverride.Add(uid);
     }
@@ -178,6 +263,31 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     }
 
     /// <summary>
+    /// Sends a grid or map only through the PVS chunks a viewer can see, instead of force-sending it to every
+    /// session. Meant for large grids few players are near, such as planet layers, whose tiles would otherwise be
+    /// serialised for every join and full-state request. The client detaches the grid when it leaves view and gets
+    /// it back when a viewer returns.
+    /// </summary>
+    public void SetRangeLimited(EntityUid uid, bool limited)
+    {
+        if (limited)
+        {
+            if (RangeLimited.Add(uid))
+                RemoveForceSend(uid);
+
+            return;
+        }
+
+        if (RangeLimited.Remove(uid) && (HasComp<MapGridComponent>(uid) || HasComp<MapComponent>(uid)))
+            AddForceSend(uid);
+    }
+
+    /// <summary>
+    /// Whether <see cref="SetRangeLimited"/> has taken the grid or map out of the global force-send set.
+    /// </summary>
+    public bool IsRangeLimited(EntityUid uid) => RangeLimited.Contains(uid);
+
+    /// <summary>
     /// This causes an entity and all of its parents to always be sent to a player.
     /// </summary>
     /// <remarks>
@@ -187,6 +297,9 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </remarks>
     public void AddForceSend(EntityUid uid, ICommonSession session)
     {
+        if (!Exists(uid)) // SCM
+            return; // SCM
+
         if (SessionForceSend.GetOrNew(session).Add(uid))
             _hasOverride.Add(uid);
     }
@@ -213,6 +326,9 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddSessionOverride(EntityUid uid, ICommonSession session)
     {
+        if (!Exists(uid)) // SCM
+            return; // SCM
+
         base.AddSessionOverride(uid, session);
 
         if (SessionOverrides.GetOrNew(session).Add(uid))
@@ -243,6 +359,9 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </summary>
     public override void AddSessionOverrides(EntityUid uid, Filter filter)
     {
+        if (!Exists(uid)) // SCM
+            return; // SCM
+
         _hasOverride.Add(uid);
         base.AddSessionOverrides(uid, filter);
 
@@ -263,7 +382,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     {
         // TODO PVS remove this requirement.
         // I think this just required refactoring client game state logic so it doesn't send grids to nullspace?
-        AddForceSend(ev.EntityUid);
+        if (!RangeLimited.Contains(ev.EntityUid))
+            AddForceSend(ev.EntityUid);
     }
 
     private void OnMapRemoved(MapRemovedEvent ev)
@@ -275,7 +395,8 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     {
         // TODO PVS remove this requirement.
         // I think this just required refactoring client game state logic so it doesn't sending maps/grids to nullspace.
-        AddForceSend(ev.Uid);
+        if (!RangeLimited.Contains(ev.Uid))
+            AddForceSend(ev.Uid);
     }
 
     #endregion

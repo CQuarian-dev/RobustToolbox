@@ -1,8 +1,14 @@
 using System;
 using System.Collections.Generic;
+// SCM-start
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+// SCM-end
 using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
-using Robust.Shared.Localization;
 using Robust.Shared.Log;
 using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
@@ -19,7 +25,6 @@ public abstract partial class SharedPrototypeLoadManager : IGamePrototypeLoadMan
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IReplayRecordingManager _replay = default!;
     [Dependency] private IPrototypeManagerInternal _prototypeManager = default!;
-    [Dependency] private ILocalizationManager _localizationManager = default!;
     [Dependency] protected INetManager NetManager = default!;
 
     [Access(typeof(SharedPrototypeLoadManager))]
@@ -41,57 +46,111 @@ public abstract partial class SharedPrototypeLoadManager : IGamePrototypeLoadMan
         TryLoadPrototypeData(message.PrototypeData);
     }
 
-    protected bool TryLoadPrototypeData(string data)
+    // SCM-start
+    private string? _combinedUploads;
+
+    protected bool TryLoadPrototypeData(string data) => TryLoadPrototypeData(data, null, out _);
+
+    internal bool TryLoadPrototypeData(string data, PrototypeUploadDiagnostics? diagnostics, out string clientData)
     {
+        clientData = data;
         try
         {
-            LoadPrototypeData(data);
+            // YAML changes invalidate entity localization via PrototypesReloaded.
+            // Only an actual Fluent resource update needs to parse the locale files.
+            if (!_prototypeManager.TryLoadUpload(data, _cfg.GetCVar(CVars.ResValidatePrototypeUpload), out var error,
+                    out clientData, diagnostics))
+            {
+                if (diagnostics == null)
+                    _sawmill.Error($"Failed to load prototype data. Rolled back upload before publication.\n{error}");
+                else
+                {
+                    diagnostics.Failure = error;
+                    diagnostics.Rollback = "scoped";
+                }
+                return false;
+            }
         }
         catch (Exception e)
         {
-            _sawmill.Error($"Failed to load prototype data. Dropping upload.\n{e}");
-            // LoadString can leave partial prototype data behind before failing.
-            TryReloadLoadedPrototypeData();
+            // Category updates and event handlers may already have changed the game world.
+            if (diagnostics == null)
+                _sawmill.Error($"Failed to load prototype data. Dropping upload.\n{e}");
+            else
+                diagnostics.Failure = e;
+
+            var restored = TryReloadLoadedPrototypeData();
+            if (diagnostics != null)
+                diagnostics.Rollback = restored ? "full" : "failed";
             return false;
         }
 
-        // Add to replay recording after we have loaded the file, in case it contains bad yaml that throws exceptions.
-        LoadedPrototypes.Add(data);
-        _replay.RecordReplayMessage(new ReplayPrototypeUploadMsg { PrototypeData = data });
-        _sawmill.Info("Loaded adminbus prototype data.");
+        // Do not add a rejected upload to the replay or to the history for new players.
+        LoadedPrototypes.Add(clientData);
+        _combinedUploads = null;
+        _replay.RecordReplayMessage(new ReplayPrototypeUploadMsg { PrototypeData = clientData });
+        if (diagnostics == null)
+            _sawmill.Info("Loaded adminbus prototype data.");
         return true;
     }
 
-    private void LoadPrototypeData(string data)
+    // Keep each upload's anchors, document boundaries and flow sequences independent.
+    internal string CombinedUploads()
     {
-        var changed = new Dictionary<Type, HashSet<string>>();
-        _prototypeManager.LoadString(data, true, changed);
-        if (_cfg.GetCVar(CVars.ResValidatePrototypeUpload))
-            _prototypeManager.ReloadPrototypesOrThrow(changed);
-        else
-            _prototypeManager.ReloadPrototypes(changed);
-        _localizationManager.ReloadLocalizations();
+        if (LoadedPrototypes.Count == 1)
+            return LoadedPrototypes[0];
+        if (_combinedUploads != null)
+            return _combinedUploads;
+
+        var result = new StringBuilder();
+        foreach (var upload in LoadedPrototypes)
+        {
+            var parser = new Parser(new StringReader(upload));
+            parser.Consume<StreamStart>();
+            if (!parser.TryConsume<DocumentStart>(out var start))
+                continue;
+
+            if (result.Length > 0)
+            {
+                result.Append('\n');
+                if (start!.IsImplicit)
+                    result.Append("---\n");
+            }
+            result.Append(upload);
+        }
+
+        return _combinedUploads = result.ToString();
     }
 
-    private void TryReloadLoadedPrototypeData()
+    private bool TryReloadLoadedPrototypeData()
     {
         try
         {
+            var start = Stopwatch.GetTimestamp();
             _prototypeManager.Reset();
-            if (LoadedPrototypes.Count != 0)
-                LoadPrototypeData(string.Join("\n\n", LoadedPrototypes));
+            var reset = Stopwatch.GetElapsedTime(start);
+            if (NetManager.IsServer && reset.TotalMilliseconds >= 100)
+                _sawmill.Warning($"Prototype upload rollback: full reset={reset.TotalMilliseconds:F2} ms, uploads to replay={LoadedPrototypes.Count}");
+
+            if (LoadedPrototypes.Count == 0 || _prototypeManager.TryLoadUpload(CombinedUploads(),
+                    _cfg.GetCVar(CVars.ResValidatePrototypeUpload), out var error, out _))
+                return true;
+
+            _sawmill.Error($"Failed to reload accepted prototype data.\n{error}");
         }
         catch (Exception e)
         {
             _sawmill.Error($"Failed to reload accepted prototype data.\n{e}");
         }
+
+        return false;
     }
 
-    private void OnStartReplayRecording(MappingDataNode metadata, List<object> events)
+    internal void OnStartReplayRecording(MappingDataNode metadata, List<object> events)
     {
-        foreach (var prototype in LoadedPrototypes)
-        {
-            events.Add(new ReplayPrototypeUploadMsg { PrototypeData = prototype });
-        }
+        // The stock replay loader consumes initial upload events in reverse order.
+        if (LoadedPrototypes.Count != 0)
+            events.Add(new ReplayPrototypeUploadMsg { PrototypeData = CombinedUploads() });
     }
+    // SCM-end
 }

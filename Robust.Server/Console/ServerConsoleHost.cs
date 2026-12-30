@@ -202,11 +202,48 @@ namespace Robust.Server.Console
             NetManager.ServerSendMessage(message, senderConnection);
         }
 
+        // SCM-start
+        public Func<ICommonSession, string, bool>? RemoteCommandFilter { private get; set; }
+        internal const int MaxRemoteCommandLength = 4096;
+
+        internal static bool IsRemoteCommandWithinLimit(string text, string[]? args = null)
+        {
+            if (text.Length > MaxRemoteCommandLength)
+                return false;
+
+            if (args == null)
+                return true;
+
+            // The completion request carries the split arguments separately.
+            var remaining = MaxRemoteCommandLength - Math.Max(0, args.Length - 1);
+            foreach (var arg in args)
+            {
+                if (arg.Length > remaining)
+                    return false;
+                remaining -= arg.Length;
+            }
+
+            return true;
+        }
+        // SCM-end
+
         private void ProcessCommand(MsgConCmd message)
         {
-            string? text = message.Text;
+            var text = message.Text; // SCM
             var sender = message.MsgChannel;
             var session = _players.GetSessionByChannel(sender);
+
+            // SCM-start
+            if (RemoteCommandFilter?.Invoke(session, text) == false)
+                return;
+
+            if (!IsRemoteCommandWithinLimit(text))
+            {
+                Sawmill.Warning($"Rejected oversized console command from {session.UserId} ({text.Length} characters).");
+                WriteError(session, $"Console commands are limited to {MaxRemoteCommandLength} characters.");
+                return;
+            }
+            // SCM-end
 
             LogManager.GetSawmill(SawmillName).Info($"{FormatPlayerString(session)}:{text}");
 
@@ -233,6 +270,14 @@ namespace Robust.Server.Console
 
         private async void HandleConCompletions(MsgConCompletion message)
         {
+            // SCM-start
+            if (!IsRemoteCommandWithinLimit(message.ArgString, message.Args))
+            {
+                SendCompletions(message, CompletionResult.Empty);
+                return;
+            }
+            // SCM-end
+
             var session = _players.GetSessionByChannel(message.MsgChannel);
 
             var shell = new ConsoleShell(this, session, false);
@@ -267,8 +312,13 @@ namespace Robust.Server.Console
 
         done:
 
-            result ??= CompletionResult.Empty;
+            // SCM-start
+            SendCompletions(message, result ?? CompletionResult.Empty);
+        }
 
+        private void SendCompletions(MsgConCompletion message, CompletionResult result)
+        {
+            // SCM-end
             var msg = new MsgConCompletionResp
             {
                 Result = result,

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.Tracing;
-using System.Linq;
+using System.Collections.Generic; // SCM
+using System.Runtime.InteropServices; // SCM
 using JetBrains.Annotations;
 using Robust.Server.Player;
 using Robust.Shared.Enums;
@@ -19,6 +20,7 @@ namespace Robust.Server.GameStates
     public sealed partial class ServerGameStateManager : IServerGameStateManager, IPostInjectInit
     {
         private PvsSystem _pvs = default!;
+        private readonly List<ICommonSession> _inGameSessions = new(); // SCM
 
         [Dependency] private EntityManager _entityManager = default!;
         [Dependency] private IServerNetManager _networkManager = default!;
@@ -64,8 +66,20 @@ namespace Robust.Server.GameStates
         /// <inheritdoc />
         public void SendGameStateUpdate()
         {
-            var players = _playerManager.Sessions.Where(o => o.Status == SessionStatus.InGame).ToArray();
-            _pvs.SendGameStates(players);
+            // SCM-start
+            try
+            {
+                _playerManager.CopySessions(_inGameSessions);
+                // Preserve snapshot order and filter outside the player manager's read lock.
+                _inGameSessions.RemoveAll(static session => session.Status != SessionStatus.InGame);
+                _pvs.SendGameStates(CollectionsMarshal.AsSpan(_inGameSessions));
+            }
+            finally
+            {
+                // Outgoing jobs use PVS's own session array.
+                _inGameSessions.Clear();
+            }
+            // SCM-end
         }
 
         [EventSource(Name = "Robust.Pvs")]

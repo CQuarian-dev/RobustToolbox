@@ -1,3 +1,4 @@
+using System.Collections.Concurrent; // SCM
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -16,6 +17,25 @@ internal sealed partial class PvsSystem
 
     private readonly HashSet<EntityUid> _forceOverrideSet = new();
     private readonly HashSet<EntityUid> _globalOverrideSet = new();
+    private readonly HashSet<EntityUid> _globalOverrideExpandedSet = new(); // SCM
+    private readonly ConcurrentQueue<EntityUid> _staleOverrides = new(); // SCM
+    private readonly HashSet<EntityUid> _staleOverrideSet = new(); // SCM
+
+    // SCM-start
+    private void FlushStaleOverrides()
+    {
+        while (_staleOverrides.TryDequeue(out var uid))
+        {
+            if (_staleOverrideSet.Add(uid) && !Exists(uid))
+            {
+                Log.Error($"Removed non-existent entity {uid} from PVS overrides");
+                _pvsOverride.RemoveStale(uid);
+            }
+        }
+
+        _staleOverrideSet.Clear();
+    }
+    // SCM-end
 
     private void AddAllOverrides(PvsSession session)
     {
@@ -71,6 +91,12 @@ internal sealed partial class PvsSystem
             RecursivelyAddOverride(session, uid, fromTick, addChildren: false, mask);
         }
 
+        // SCM-start
+        // -- detail меряется от камеры, а она бывает далеко от тела: носимое игроком шлём всегда
+        if (_detailDistance >= 0f && session.Session.AttachedEntity is { } attached)
+            RecursivelyAddOverride(session, attached, fromTick, addChildren: true, session.VisMask);
+        // SCM-end
+
         if (!_pvsOverride.SessionForceSend.TryGetValue(session.Session, out var sessionForce))
             return;
 
@@ -115,8 +141,7 @@ internal sealed partial class PvsSystem
     {
         if (!_xformQuery.TryGetComponent(uid, out var xform))
         {
-            // Can happen if systems add deleted entities to PVS move event.
-            Log.Error($"Attempted to add non-existent entity {uid} to PVS override for session {session.Session}");
+            _staleOverrides.Enqueue(uid); // SCM
             return false;
         }
 
@@ -175,15 +200,28 @@ internal sealed partial class PvsSystem
         _forceOverrideSet.Clear();
         foreach (var uid in _pvsOverride.ForceSend)
         {
+            if (!_xformQuery.HasComponent(uid)) // SCM
+            {
+                _staleOverrides.Enqueue(uid); // SCM
+                continue; // SCM
+            }
+
             CacheOverrideParents(uid, _cachedForceOverride, _forceOverrideSet, out _);
         }
 
         _cachedGlobalOverride.Clear();
         _globalOverrideSet.Clear();
+        _globalOverrideExpandedSet.Clear(); // SCM
         foreach (var uid in _pvsOverride.GlobalOverride)
         {
+            if (!_xformQuery.HasComponent(uid)) // SCM
+            {
+                _staleOverrides.Enqueue(uid); // SCM
+                continue; // SCM
+            }
+
             CacheOverrideParents(uid, _cachedGlobalOverride, _globalOverrideSet, out var xform);
-            CacheOverrideChildren(xform, _cachedGlobalOverride, _globalOverrideSet);
+            CacheOverrideChildren(uid, xform, _cachedGlobalOverride, _globalOverrideSet, _globalOverrideExpandedSet); // SCM
         }
     }
 
@@ -194,6 +232,9 @@ internal sealed partial class PvsSystem
         out TransformComponent xform)
     {
         xform = _xformQuery.GetComponent(uid);
+
+        if (set.Contains(uid)) // SCM
+            return true; // SCM
 
         if (xform.ParentUid != EntityUid.Invalid && !CacheOverrideParents(xform.ParentUid, list, set, out _))
             return false;
@@ -212,8 +253,11 @@ internal sealed partial class PvsSystem
         return true;
     }
 
-    private void CacheOverrideChildren(TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set)
+    private void CacheOverrideChildren(EntityUid uid, TransformComponent xform, List<PvsChunk.ChunkEntity> list, HashSet<EntityUid> set, HashSet<EntityUid> expandedSet) // SCM
     {
+        if (!expandedSet.Add(uid)) // SCM
+            return; // SCM
+
         foreach (var child in xform._children)
         {
             if (!_xformQuery.TryGetComponent(child, out var childXform))
@@ -225,7 +269,7 @@ internal sealed partial class PvsSystem
             if (set.Add(child))
                 list.Add(new(child, _metaQuery.GetComponent(child)));
 
-            CacheOverrideChildren(childXform, list, set);
+            CacheOverrideChildren(child, childXform, list, set, expandedSet); // SCM
         }
     }
 }

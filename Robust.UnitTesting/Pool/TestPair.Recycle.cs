@@ -133,6 +133,7 @@ public partial class TestPair<TServer, TClient>
         }
         finally
         {
+            ReleaseCheckout(); // SCM
             DebugTools.Assert(State is PairState.Dead or PairState.Ready);
             ClearContext();
             Manager.Return(this);
@@ -141,6 +142,10 @@ public partial class TestPair<TServer, TClient>
 
     public async ValueTask DisposeAsync()
     {
+        if (!OwnsCheckout()) // SCM
+            return; // SCM
+
+        ReleaseCheckout(); // SCM
         switch (State)
         {
             case PairState.Dead:

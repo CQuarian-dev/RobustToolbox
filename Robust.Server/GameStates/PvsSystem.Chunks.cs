@@ -33,8 +33,6 @@ internal sealed partial class PvsSystem
     // Store chunks grouped by the root node, for when maps/grids get deleted.
     private readonly Dictionary<EntityUid, HashSet<PvsChunkLocation>> _chunkSets = new();
 
-    private List<Entity<MapGridComponent>> _grids = new();
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2i GetChunkIndices(Vector2 coordinates) => (coordinates / ChunkSize).Floored();
 
@@ -88,7 +86,7 @@ internal sealed partial class PvsSystem
     /// </summary>
     internal void GetVisibleChunks()
     {
-        using var _= Histogram.WithLabels("Get Chunks").NewTimer();
+        using var _ = (_getChunksHistogram ??= Histogram.WithLabels("Get Chunks")).NewTimer(); // SCM
 
         DebugTools.Assert(!_chunks.Values.Any(x=> x.UpdateQueued));
         _dirtyChunks.Clear();
@@ -118,11 +116,38 @@ internal sealed partial class PvsSystem
         if (mapUid is not {} map)
             return;
 
-        var mapChunkEnumerator = new ChunkIndicesEnumerator(viewPos, range, ChunkSize);
-        while (mapChunkEnumerator.MoveNext(out var chunkIndices))
+        // SCM-start
+        AddVisibleChunks(map, viewPos, range, chunks);
+
+        var rangeVec = new Vector2(range, range);
+        var box = new Box2(viewPos - rangeVec, viewPos + rangeVec);
+        var state = (this, viewPos, range, chunks);
+        _maps.FindGridsIntersecting(map, box, ref state,
+            static (EntityUid grid, MapGridComponent _, ref (
+                PvsSystem System,
+                Vector2 Position,
+                float Range,
+                HashSet<PvsChunk> Chunks) state) =>
+            {
+                var xform = state.System._xformQuery.GetComponent(grid);
+                // Direct children of the map already cache this inverse. Resolve any other parent chain in full.
+                var inverse = xform.ParentUid == xform.MapUid
+                    ? xform.InvLocalMatrix
+                    : state.System._transform.GetInvWorldMatrix(xform);
+                var localPos = Vector2.Transform(state.Position, inverse);
+                state.System.AddVisibleChunks(grid, localPos, state.Range, state.Chunks);
+                return true;
+            },
+            approx: true,
+            includeMap: false);
+    }
+
+    private void AddVisibleChunks(EntityUid root, Vector2 position, float range, HashSet<PvsChunk> chunks)
+    {
+        var indices = new ChunkIndicesEnumerator(position, range, ChunkSize);
+        while (indices.MoveNext(out var index))
         {
-            var loc = new PvsChunkLocation(map, chunkIndices.Value);
-            if (!_chunks.TryGetValue(loc, out var chunk))
+            if (!_chunks.TryGetValue(new PvsChunkLocation(root, index.Value), out var chunk))
                 continue;
 
             chunks.Add(chunk);
@@ -135,34 +160,8 @@ internal sealed partial class PvsSystem
             else
                 _cleanChunks.Add(chunk);
         }
-
-        _grids.Clear();
-        var rangeVec = new Vector2(range, range);
-        var box = new Box2(viewPos - rangeVec, viewPos + rangeVec);
-        _maps.FindGridsIntersecting(map, box, ref _grids, approx: true, includeMap: false);
-
-        foreach (var (grid, _) in _grids)
-        {
-            var localPos = Vector2.Transform(viewPos, _transform.GetInvWorldMatrix(grid));
-            var gridChunkEnumerator = new ChunkIndicesEnumerator(localPos, range, ChunkSize);
-            while (gridChunkEnumerator.MoveNext(out var gridChunkIndices))
-            {
-                var loc = new PvsChunkLocation(grid, gridChunkIndices.Value);
-                if (!_chunks.TryGetValue(loc, out var chunk))
-                    continue;
-
-                chunks.Add(chunk);
-                if (chunk.UpdateQueued)
-                    continue;
-
-                chunk.UpdateQueued = true;
-                if (chunk.Dirty)
-                    _dirtyChunks.Add(chunk);
-                else
-                    _cleanChunks.Add(chunk);
-            }
-        }
     }
+    // SCM-end
 
     /// <summary>
     /// Get all viewers for a given session. This is required to get a list of visible chunks.
@@ -218,13 +217,21 @@ internal sealed partial class PvsSystem
 
     private void ProcessVisibleChunks()
     {
-        using var _= Histogram.WithLabels("Update Chunks & Overrides").NewTimer();
-        var task = _parallelMgr.Process(_chunkJob, _chunkJob.Count);
-
-        UpdateCleanChunks();
-        CacheGlobalOverrides();
-
-        task.WaitOne();
+        using var _ = (_updateChunksHistogram ??= Histogram.WithLabels("Update Chunks & Overrides")).NewTimer(); // SCM
+        // SCM-start
+        var task = _chunkJob.Count == 0 ? null : StartPvsJob(_chunkWork, _chunkJob, _chunkJob.Count);
+        try
+        {
+            UpdateCleanChunks();
+            CacheGlobalOverrides();
+        }
+        finally
+        {
+            using var finish = _tickProfiler.Group("PVS complete chunks");
+            task?.WaitAndReturn();
+            _chunkWork.Join();
+        }
+        // SCM-end
     }
 
     /// <summary>

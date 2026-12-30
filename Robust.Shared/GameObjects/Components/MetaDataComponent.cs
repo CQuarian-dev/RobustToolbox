@@ -250,6 +250,10 @@ namespace Robust.Shared.GameObjects
         /// Indicates this entity represents server-managed map or grid PVS chunk data.
         /// </summary>
         ChunkEntity = 1 << 6,
+
+        // SCM-start
+        PvsDetail = 1 << 7,
+        // SCM-end
     }
 
     /// <summary>

@@ -23,10 +23,14 @@ namespace Robust.Shared.Asynchronous
             SynchronizationContext.SetSynchronizationContext(_mainThreadContext);
         }
 
+        // SCM-start
+        internal int LastProcessedCount { get; private set; }
+
         public void ProcessPendingTasks()
         {
-            _mainThreadContext.ProcessPendingTasks();
+            LastProcessedCount = _mainThreadContext.ProcessPendingTasks();
         }
+        // SCM-end
 
         public void RunOnMainThread(Action callback)
         {

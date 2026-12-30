@@ -16,6 +16,11 @@ namespace Robust.Shared.GameObjects;
 
 public abstract partial class SharedTransformSystem
 {
+    // SCM-start
+    private static readonly string[] PositionRotationFields =
+        [nameof(TransformComponent.LocalPosition), nameof(TransformComponent.LocalRotation)];
+    // SCM-end
+
     #region Anchoring
 
     internal void ReAnchor(
@@ -821,9 +826,7 @@ public abstract partial class SharedTransformSystem
         }
         else if (rotation != null && !xform.NoLocalRotation)
         {
-            DirtyFields(uid, xform, meta,
-                nameof(TransformComponent.LocalPosition),
-                nameof(TransformComponent.LocalRotation));
+            DirtyFields(uid, xform, meta, PositionRotationFields); // SCM
         }
         else
         {
@@ -1738,9 +1741,7 @@ public abstract partial class SharedTransformSystem
         DebugTools.Assert(!xform.NoLocalRotation || xform.LocalRotation == 0);
 
         var meta = MetaData(uid);
-        DirtyFields(uid, xform, meta,
-            nameof(TransformComponent.LocalPosition),
-            nameof(TransformComponent.LocalRotation));
+        DirtyFields(uid, xform, meta, PositionRotationFields); // SCM
         xform.MatricesDirty = true;
 
         if (!xform.Initialized)

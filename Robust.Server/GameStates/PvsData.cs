@@ -85,14 +85,19 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public bool RequestedFull = false;
 
     /// <summary>
-    /// The earliest time the client may request another full state.
+    /// The earliest time to serve the next queued full state request.
     /// </summary>
-    public TimeSpan FullStateRequestCooldownEnd;
+    public TimeSpan FullStateRequestCooldownEnd; // SCM
 
     /// <summary>
     /// List of entity states to send to the client.
     /// </summary>
     public readonly List<EntityState> States = new();
+
+    // SCM-start
+    // Borrowed only for the current serialization pass, including replays.
+    public PvsSystem.ChangeBatch? ChangeLists;
+    // SCM-end
 
     /// <summary>
     /// Information about the current number of entities that are being sent to the player this tick. Used to enforce
@@ -185,6 +190,28 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public bool ForceSendReliably { get; set; }
 
     /// <summary>
+    /// Entities evicted from this client with the tick they were evicted on. An entry stays until the client acks a
+    /// tick at or past it, since the deletion rides along in every state until then.
+    /// </summary>
+    public readonly List<(NetEntity Entity, GameTick Tick)> Evicted = new();
+
+    /// <summary>
+    /// Range-limited roots the leave job evicted from this client. Everything the client holds under them is evicted on
+    /// the main thread before the next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
+    /// </summary>
+    public readonly List<NetEntity> EvictedRoots = new();
+
+    /// <summary>
+    /// First tick at which this client's held entities are swept for eviction again.
+    /// </summary>
+    public GameTick NextEvictionSweep;
+
+    /// <summary>
+    /// Where the last eviction sweep stopped, so a budget-limited sweep walks the whole data memory over time.
+    /// </summary>
+    public int EvictionCursor;
+
+    /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
     /// </summary>
     public void ClearState()
@@ -222,6 +249,12 @@ internal struct PvsData
     /// present in that state.
     /// </summary>
     public GameTick EntityLastAcked;
+
+    /// <summary>
+    /// Tick at which the server told this player to delete the entity because it had been out of view for too long.
+    /// The entity is held back until the player acks a later tick, then sent as new if it re-enters view.
+    /// </summary>
+    public GameTick Evicted;
 }
 
 /// <summary>

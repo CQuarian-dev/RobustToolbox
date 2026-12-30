@@ -139,7 +139,17 @@ public abstract partial class MetaDataSystem : EntitySystem
             return;
 
         if (enabled)
+        {
+            // SCM-start
+            var added = flags & ~entity.Comp.Flags;
             entity.Comp.Flags |= flags;
+            if ((added & MetaDataFlags.PvsDetail) != 0)
+            {
+                var ev = new PvsDetailChangedEvent(entity.Owner);
+                RaiseLocalEvent(ref ev);
+            }
+            // SCM-end
+        }
         else
             RemoveFlag(entity, flags, entity.Comp);
     }
@@ -166,8 +176,21 @@ public abstract partial class MetaDataSystem : EntitySystem
         RaiseLocalEvent(uid, ref ev, true);
 
         component.Flags &= ~ev.ToRemove;
+
+        // SCM-start
+        if ((ev.ToRemove & MetaDataFlags.PvsDetail) != 0)
+        {
+            var changed = new PvsDetailChangedEvent(uid);
+            RaiseLocalEvent(ref changed);
+        }
+        // SCM-end
     }
 }
+
+// SCM-start
+[ByRefEvent]
+public readonly record struct PvsDetailChangedEvent(EntityUid Uid);
+// SCM-end
 
 /// <summary>
 /// Raised if <see cref="MetaDataSystem"/> is trying to remove a particular flag.

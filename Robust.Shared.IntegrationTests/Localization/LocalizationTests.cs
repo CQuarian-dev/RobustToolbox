@@ -9,10 +9,63 @@ using Robust.Shared.IoC;
 using Robust.Shared.Localization;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Upload; // SCM
 using Robust.Shared.Utility;
 
 namespace Robust.UnitTesting.Shared.Localization
 {
+    // SCM-start
+    [TestFixture]
+    internal sealed class UploadLocalizationTests : RobustIntegrationTest
+    {
+        [Test]
+        public async Task CategoryUploadRefreshesCachedSuffixWithoutReloadingFluent()
+        {
+            var server = StartServer(new ServerIntegrationOptions
+            {
+                Pool = false,
+                ExtraPrototypes = """
+                    - type: entityCategory
+                      id: UploadCategory
+                      suffix: upload-suffix-before
+                    - type: entity
+                      id: UploadCategorized
+                      categories: [UploadCategory]
+                    """
+            });
+            await server.WaitIdleAsync();
+            await server.WaitPost(() =>
+            {
+                var loc = server.ResolveDependency<ILocalizationManager>();
+                loc.SetCulture(CultureInfo.GetCultureInfo("en-US"));
+                var root = new MemoryContentRoot();
+                var path = new ResPath("/Locale/en-US/upload.ftl");
+                server.ResolveDependency<IResourceManager>().AddRoot(ResPath.Root, root);
+                root.AddOrUpdateFile(path, """
+                    upload-suffix-before = Before
+                    upload-suffix-after = After
+                    """);
+                loc.ReloadLocalizations();
+
+                const string entityId = "UploadCategorized";
+                var entity = server.ProtoMan.Index<EntityPrototype>(entityId);
+                Assert.That(entity.EditorSuffix, Is.EqualTo("Before"));
+
+                root.AddOrUpdateFile(path, "upload-suffix-after = Reloaded");
+                server.ResolveDependency<IGamePrototypeLoadManager>().SendGamePrototype("""
+                    - type: entityCategory
+                      id: UploadCategory
+                      suffix: upload-suffix-after
+                    """);
+
+                Assert.That(entity.EditorSuffix, Is.EqualTo("After"));
+                loc.ReloadLocalizations();
+                Assert.That(entity.EditorSuffix, Is.EqualTo("Reloaded"));
+            });
+        }
+    }
+    // SCM-end
+
     [TestFixture]
     internal sealed class LocalizationTests : OurRobustUnitTest
     {

@@ -52,6 +52,11 @@ internal sealed partial class PvsSystem
             ? chunk.Contents.Count
             : chunk.LodCounts[0];
 
+        // SCM-start
+        if (_detailDistance >= 0f && distance > _detailDistance)
+            count = Math.Min(count, chunk.DetailStart);
+        // SCM-end
+
         // Send entities on the chunk.
         var span = CollectionsMarshal.AsSpan(chunk.Contents)[..count];
         foreach (ref var ent in span)
@@ -77,6 +82,9 @@ internal sealed partial class PvsSystem
         if (data.LastSeen == _gameTiming.CurTick)
             return;
 
+        if (IsHeldBackAfterEviction(ref data, fromTick))
+            return;
+
         if (meta.LifeStage >= EntityLifeStage.Terminating)
         {
             Log.Error($"Attempted to send deleted entity: {ToPrettyString(ent.Uid)}, Meta lifestage: {ent.Meta.EntityLifeStage}, PVS lifestage: {meta.LifeStage}.\n{Environment.StackTrace}");
@@ -93,14 +101,14 @@ internal sealed partial class PvsSystem
 
         if (session.RequestedFull)
         {
-            var state = GetFullEntityState(session.Session, ent.Uid, ent.Meta);
+            var state = GetFullEntityState(session, ent.Uid, ent.Meta); // SCM
             session.States.Add(state);
             return;
         }
 
         if (entered)
         {
-            var state = GetEntityState(session.Session, ent.Uid, data.EntityLastAcked, ent.Meta);
+            var state = GetEntityState(session, ent.Uid, data.EntityLastAcked, ent.Meta); // SCM
             session.States.Add(state);
             return;
         }
@@ -108,12 +116,12 @@ internal sealed partial class PvsSystem
         if (meta.LastModifiedTick <= fromTick)
             return;
 
-        var entState = GetEntityState(session.Session, ent.Uid, fromTick , ent.Meta);
+        var entState = GetEntityState(session, ent.Uid, fromTick, ent.Meta, continuous: true); // SCM
 
         if (!entState.Empty)
             session.States.Add(entState);
         else
-            ReturnEntityState(entState);
+            ReturnEntityState(session, entState); // SCM
     }
 
     /// <summary>
@@ -127,6 +135,9 @@ internal sealed partial class PvsSystem
 
         if (data.LastSeen == _gameTiming.CurTick)
             return true;
+
+        if (IsHeldBackAfterEviction(ref data, fromTick))
+            return false;
 
         var (entered,budgetExceeded) = IsEnteringPvsRange(ref data, fromTick, ref session.Budget);
 
@@ -172,14 +183,14 @@ internal sealed partial class PvsSystem
 
         if (session.RequestedFull)
         {
-            var state = GetFullEntityState(session.Session, uid, meta);
+            var state = GetFullEntityState(session, uid, meta); // SCM
             session.States.Add(state);
             return true;
         }
 
         if (entered)
         {
-            var state = GetEntityState(session.Session, uid, data.EntityLastAcked, meta);
+            var state = GetEntityState(session, uid, data.EntityLastAcked, meta); // SCM
             session.States.Add(state);
             return true;
         }
@@ -187,12 +198,12 @@ internal sealed partial class PvsSystem
         if (meta.EntityLastModifiedTick <= fromTick)
             return true;
 
-        var entState = GetEntityState(session.Session, uid, fromTick , meta);
+        var entState = GetEntityState(session, uid, fromTick, meta, continuous: true); // SCM
 
         if (!entState.Empty)
             session.States.Add(entState);
         else
-            ReturnEntityState(entState);
+            ReturnEntityState(session, entState); // SCM
 
         return true;
     }

@@ -62,6 +62,22 @@ internal sealed partial class PlayerManager : SharedPlayerManager, IPlayerManage
         _network.Disconnect -= EndSession;
     }
 
+    // SCM-start
+    void IPlayerManager.CopySessions(List<ICommonSession> destination)
+    {
+        destination.Clear();
+        Lock.EnterReadLock();
+        try
+        {
+            destination.AddRange(InternalSessions.Values);
+        }
+        finally
+        {
+            Lock.ExitReadLock();
+        }
+    }
+    // SCM-end
+
     private Task OnConnecting(NetConnectingArgs args)
     {
         if (PlayerCount >= _baseServer.MaxPlayers)

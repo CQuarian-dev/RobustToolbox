@@ -14,6 +14,11 @@ using Robust.Shared.Serialization.Markdown.Sequence;
 using Robust.Shared.Serialization.Markdown.Value;
 using Robust.Shared.Serialization.TypeSerializers.Implementations;
 using Robust.Shared.Utility;
+// SCM-start
+using Robust.Shared.Serialization;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+// SCM-end
 
 namespace Robust.Shared.Prototypes;
 
@@ -335,10 +340,14 @@ public partial class PrototypeManager
         }
     }
 
-    private ExtractedMappingData? ExtractMapping(MappingDataNode dataNode)
+    private ExtractedMappingData? ExtractMapping(MappingDataNode dataNode, PrototypeUpload? upload = null) // SCM
     {
         var typeNode = dataNode.Get<ValueDataNode>("type");
         var type = typeNode.Value;
+        // SCM-start
+        if (upload?.Diagnostics is { } audit && dataNode.TryGet<ValueDataNode>(IdDataFieldAttribute.Name, out var rawId))
+            audit.Record(type, rawId.Value);
+        // SCM-end
         if (_ignoredPrototypeTypes.Contains(type))
             return null;
 
@@ -420,7 +429,19 @@ public partial class PrototypeManager
                     variantCollection.Insert(0, idNode.Value);
 
                     // Register all variants of the source prototype as a collection for later reference.
-                    RegisterVariantCollection(kindData, variantCollection);
+                    // SCM-start
+                    if (upload == null)
+                        RegisterVariantCollection(kindData, variantCollection);
+                    else
+                    {
+                        upload.Variants.Add((kindData, variantCollection));
+                        if (upload.Diagnostics != null)
+                        {
+                            foreach (var variant in variantCollection)
+                                upload.Diagnostics.Record(type, variant);
+                        }
+                    }
+                    // SCM-end
                 }
                 else
                 {
@@ -456,7 +477,8 @@ public partial class PrototypeManager
         bool overwrite,
         Dictionary<Type, HashSet<string>>? changed,
         bool partial,
-        ResPath? file)
+        ResPath? file,
+        PrototypeUpload? upload = null) // SCM
     {
         partial |= mapping.PartialIndex != null;
         var (kind, id, _, _, _, _, _) = mapping;
@@ -470,7 +492,7 @@ public partial class PrototypeManager
             throw new PrototypeLoadException($"Duplicate ID: '{id}' for kind '{kind}'");
         }
 
-        MergeMappingExisting(mapping, changed, partial, kindData, existing, file);
+        MergeMappingExisting(mapping, changed, partial, kindData, existing, file, upload); // SCM
     }
 
     private MappingDataNode MergeMappingExisting(
@@ -479,12 +501,26 @@ public partial class PrototypeManager
         bool partial,
         KindData kindData,
         MappingDataNode? existing,
-        ResPath? file)
+        ResPath? file,
+        PrototypeUpload? upload = null) // SCM
     {
         var (kind, id, parents, data, _, partialOnly, _) = mapping;
         int? existingPartialDataIndex = null;
         if (existing != null && partial)
         {
+            // SCM-start
+            // CombineMapNode mutates its target. Keep the published mapping and partial history intact on failure.
+            if (upload != null)
+            {
+                upload.Remember(kindData.RawResults, id);
+                upload.Remember(kindData.PartialOriginals, id);
+                upload.Remember(kindData.Partials, id);
+                existing = existing.Copy();
+                if (kindData.Partials.TryGetValue(id, out var previousPartials))
+                    kindData.Partials[id] = new(previousPartials);
+            }
+            // SCM-end
+
             if (kindData.PartialOriginals.TryGetValue(id, out var original))
             {
                 // AKA: Are we yaml hot-reloading
@@ -492,7 +528,7 @@ public partial class PrototypeManager
                 if (changed != null &&
                     kindData.Partials.TryGetValue(id, out var partialsToProcess))
                 {
-                    existing = original;
+                    existing = upload == null ? original : original.Copy(); // SCM
 
                     for (var i = 0; i < partialsToProcess.Count; i++)
                     {
@@ -503,7 +539,13 @@ public partial class PrototypeManager
                             continue;
                         }
 
-                        existing = MergeMappingExisting(partialData.Data, null, true, kindData, original, file);
+                        // SCM-start
+                        // Only the final combination should register graph edges for a live upload.
+                        if (upload != null)
+                            CombineMapNode(kind, existing, partialData.Data.Data.Copy(), out _);
+                        else
+                            existing = MergeMappingExisting(partialData.Data, null, true, kindData, original, file);
+                        // SCM-end
                     }
                 }
             }
@@ -545,12 +587,41 @@ public partial class PrototypeManager
         }
         else
         {
+            upload?.Remember(kindData.RawResults, id); // SCM
             kindData.RawResults[id] = data;
         }
 
         if (kindData.Inheritance is { } inheritance)
         {
-            if (parents != null)
+            // SCM-start
+            if (upload != null)
+            {
+                if (partial && existing != null)
+                    TryGetParents(kindData, existing, out parents);
+
+                // A stock client retains the old graph edge when the last parent is omitted.
+                if (parents is not { Length: > 0 } && inheritance.GetParentsCount(id) > 0)
+                    throw new PrototypeLoadException($"Cannot remove the last parent of {kind.Name}({id}) during a live upload.");
+
+                if (parents is { Length: 0 } || parents?.Any(string.IsNullOrWhiteSpace) == true)
+                    throw new PrototypeLoadException($"Empty parent of {kind.Name}({id}) during a live upload.");
+
+                if (parents != null && existing != null)
+                {
+                    if (!partial && TryGetParents(kindData, existing, out var previous) && !parents.SequenceEqual(previous))
+                        upload.PrimeParents(kindData.Name, id, parents);
+                    else if (partial && mapping.Parents == null &&
+                             !parents.SequenceEqual(inheritance.GetParents(id) ?? []))
+                    {
+                        // Stock skips graph changes when a partial omits parent, even if replaying older partials changed it.
+                        throw new PrototypeLoadException($"Partial edit of {kind.Name}({id}) changes inheritance without specifying parent.");
+                    }
+                }
+
+                inheritance.ReplaceParents(id, parents, upload.Undo);
+            }
+            else if (parents != null)
+            // SCM-end
             {
                 // Partial prototypes may have modified the parents, which is not reflected in the extracted mapping data
                 // In that case, we parse it again, otherwise we may lose some data
@@ -581,6 +652,14 @@ public partial class PrototypeManager
         bool overwrite = false,
         Dictionary<Type, HashSet<string>>? changed = null,
         bool partial = false)
+    // SCM-start
+    {
+        LoadFromStream(stream, overwrite, changed, partial, null);
+    }
+
+    private void LoadFromStream(TextReader stream, bool overwrite, Dictionary<Type, HashSet<string>>? changed,
+        bool partial, PrototypeUpload? upload)
+    // SCM-end
     {
         InvalidateMappingCaches();
         _hasEverBeenReloaded = true;
@@ -595,11 +674,15 @@ public partial class PrototypeManager
                 var rootNode = (SequenceDataNode)document.Root;
                 foreach (var node in rootNode.Cast<MappingDataNode>())
                 {
-                    var extracted = ExtractMapping(node);
+                    // SCM-start
+                    if (upload != null)
+                        upload.Entry++;
+                    var extracted = ExtractMapping(node, upload);
+                    // SCM-end
                     if (extracted == null)
                         continue;
 
-                    MergeMapping(extracted, overwrite, changed, partial, null);
+                    MergeMapping(extracted, overwrite, changed, partial, null, upload); // SCM
 
                     // If the prototype has variants, we need to add each of these to the extracted list as well
                     if (extracted.VariantData is null)
@@ -610,7 +693,7 @@ public partial class PrototypeManager
                         if (variantExtracted is null)
                             continue;
 
-                        MergeMapping(variantExtracted, overwrite, changed, partial, null);
+                        MergeMapping(variantExtracted, overwrite, changed, partial, null, upload); // SCM
                     }
                 }
 
@@ -622,6 +705,115 @@ public partial class PrototypeManager
             }
         }
     }
+
+    // SCM-start
+    // The RT 300 load scope discards composed mappings. Undo only persistent data and graph changes.
+    private sealed class PrototypeUpload(PrototypeUploadDiagnostics? diagnostics)
+    {
+        public readonly PrototypeUploadDiagnostics? Diagnostics = diagnostics;
+        public readonly Stack<Action> Undo = new();
+        public readonly List<(KindData Kind, List<string> Ids)> Variants = new();
+        public bool Publishing;
+        public int Entry;
+        private Queue<(int Entry, string Kind, string Id, string[] Parents)>? _parentChanges;
+
+        public void PrimeParents(string kind, string id, string[] parents)
+        {
+            (_parentChanges ??= new()).Enqueue((Entry, kind, id, parents));
+        }
+
+        public string ClientData(string original)
+        {
+            if (_parentChanges == null)
+                return original;
+
+            // RT 300.0.1 reads parents from the previous mapping on overwrite. Prime it immediately
+            // before the full entry. LoadString finishes the entire sequence before validation/reload.
+            var parser = new Parser(new StringReader(original));
+            using var writer = new StringWriter();
+            var emitter = new YamlNoDocEndDotsFix(new Emitter(writer));
+            var depth = 0;
+            var index = 0;
+            while (parser.MoveNext())
+            {
+                var ev = parser.Current!;
+                if (depth == 1 && ev is MappingStart or AnchorAlias)
+                {
+                    index++;
+                    while (_parentChanges.TryPeek(out var change) && change.Entry == index)
+                    {
+                        _parentChanges.Dequeue();
+                        emitter.Emit(new MappingStart());
+                        emitter.Emit(new Scalar("type"));
+                        EmitString(change.Kind);
+                        emitter.Emit(new Scalar("id"));
+                        EmitString(change.Id);
+                        emitter.Emit(new Scalar("parent"));
+                        emitter.Emit(new SequenceStart(AnchorName.Empty, TagName.Empty, true, SequenceStyle.Flow));
+                        foreach (var parent in change.Parents)
+                            EmitString(parent);
+                        emitter.Emit(new SequenceEnd());
+                        emitter.Emit(new MappingEnd());
+                    }
+                }
+
+                if (ev is MappingStart or SequenceStart)
+                    depth++;
+                else if (ev is MappingEnd or SequenceEnd)
+                    depth--;
+                emitter.Emit(ev);
+            }
+
+            if (_parentChanges.Count != 0 || index != Entry)
+                throw new PrototypeLoadException("Could not match prototype parent changes to their YAML entries.");
+            return writer.ToString();
+
+            void EmitString(string value) =>
+                emitter.Emit(new Scalar(AnchorName.Empty, TagName.Empty, value, ScalarStyle.DoubleQuoted, false, true));
+        }
+
+        public void Remember<T>(Dictionary<string, T> mappings, string id) where T : class
+        {
+            var previous = mappings.GetValueOrDefault(id);
+            Undo.Push(() =>
+            {
+                if (previous == null)
+                    mappings.Remove(id);
+                else
+                    mappings[id] = previous;
+            });
+        }
+    }
+
+    bool IPrototypeManagerInternal.TryLoadUpload(string data, bool validate, [NotNullWhen(false)] out Exception? error,
+        out string clientData, PrototypeUploadDiagnostics? diagnostics)
+    {
+        var upload = new PrototypeUpload(diagnostics);
+        var loaded = _hasEverBeenReloaded;
+        try
+        {
+            var changed = new Dictionary<Type, HashSet<string>>();
+            LoadFromStream(new StringReader(data), true, changed, false, upload);
+            clientData = upload.ClientData(data);
+            if (diagnostics != null)
+                diagnostics.ParseMs = diagnostics.NextPhase();
+            ReloadPrototypes(changed, null, validate, upload);
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (!upload.Publishing)
+        {
+            while (upload.Undo.TryPop(out var undo))
+                undo();
+            // A rejected upload never emits PrototypesReloaded, so OnReload cannot invalidate these.
+            InvalidateMappingCaches();
+            _hasEverBeenReloaded = loaded;
+            clientData = data;
+            error = e;
+            return false;
+        }
+    }
+    // SCM-end
 
     public void LoadString(string str, bool overwrite = false, Dictionary<Type, HashSet<string>>? changed = null, bool partial = false)
     {

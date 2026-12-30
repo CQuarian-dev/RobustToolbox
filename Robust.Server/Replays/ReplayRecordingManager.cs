@@ -45,9 +45,17 @@ internal sealed partial class ReplayRecordingManager : SharedReplayRecordingMana
             return;
         }
 
-        var state = _pvs.ComputeSessionState(_pvsSession);
-        Update(state);
-        _pvs.ClearSessionState(_pvsSession);
+        // SCM-start
+        try
+        {
+            var state = _pvs.ComputeSessionState(_pvsSession);
+            Update(state);
+        }
+        finally
+        {
+            _pvs.ClearSessionState(_pvsSession);
+        }
+        // SCM-end
         _pvsSession.LastReceivedAck = Timing.CurTick;
     }
 

@@ -1,3 +1,8 @@
+// SCM-start
+using System.Reflection;
+using Robust.Server.Player;
+using Robust.Shared.Player;
+// SCM-end
 using Moq;
 using NUnit.Framework;
 using Robust.Client.GameStates;
@@ -14,6 +19,106 @@ namespace Robust.Server.IntegrationTests.GameObjects
 {
     internal sealed class ServerEntityNetworkManagerTest
     {
+        // SCM-start
+        /* SCM - Session readiness regression tests - Reject premature and stale entity messages.
+        This code is licensed under AGPLv3. See AGPLv3.txt */
+        [TestCase(false, 0u)]
+        [TestCase(false, 1u)]
+        [TestCase(true, 0u)]
+        [TestCase(true, 1u)]
+        public void MissingOrUnreadySessionMessagesAreDropped(bool hasSession, uint sequence)
+        {
+            var (manager, dispatch, channel, session, sequences) = CreateMessageDispatcher(hasSession);
+            var received = 0;
+            manager.ReceivedSystemMessage += (_, _) => received++;
+
+            Assert.DoesNotThrow(() =>
+            {
+                for (var i = 0; i < 16; i++)
+                    dispatch(new MsgEntity
+                    {
+                        MsgChannel = channel.Object,
+                        Type = EntityMessageType.SystemMessage,
+                        Sequence = sequence,
+                        SystemMessage = new SessionTestEvent()
+                    });
+            });
+
+            Assert.That(received, Is.Zero);
+            Assert.That(sequences, Is.Empty);
+            Assert.That(manager.GetLastMessageSequence(session.Object), Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DisconnectedOrReplacedChannelMessagesAreDropped(bool replaced)
+        {
+            var (manager, dispatch, channel, session, sequences) = CreateMessageDispatcher();
+            sequences.Add(session.Object, new() { LastProcessedSequence = 7 });
+            if (replaced)
+                session.SetupGet(s => s.Channel).Returns(new Mock<INetChannel>().Object);
+            else
+                channel.SetupGet(c => c.IsConnected).Returns(false);
+            var received = 0;
+            manager.ReceivedSystemMessage += (_, _) => received++;
+
+            Assert.DoesNotThrow(() => dispatch(new MsgEntity
+            {
+                MsgChannel = channel.Object,
+                Type = EntityMessageType.SystemMessage,
+                Sequence = 8,
+                SystemMessage = new SessionTestEvent()
+            }));
+
+            Assert.That(received, Is.Zero);
+            Assert.That(manager.GetLastMessageSequence(session.Object), Is.EqualTo(7));
+        }
+
+        [Test]
+        public void ReadySessionMessagesAreDispatchedAndSequenceDoesNotRegress()
+        {
+            var (manager, dispatch, channel, session, sequences) = CreateMessageDispatcher();
+            sequences.Add(session.Object, default);
+            var received = 0;
+            manager.ReceivedSystemMessage += (_, _) => received++;
+
+            foreach (var sequence in new uint[] { 2, 1, 1, 0 })
+                dispatch(new MsgEntity
+                {
+                    MsgChannel = channel.Object,
+                    Type = EntityMessageType.SystemMessage,
+                    Sequence = sequence,
+                    SystemMessage = new SessionTestEvent()
+                });
+
+            Assert.That(received, Is.EqualTo(6));
+            Assert.That(manager.GetLastMessageSequence(session.Object), Is.EqualTo(2));
+        }
+
+        private static (ServerEntityManager Manager, Action<MsgEntity> Dispatch, Mock<INetChannel> Channel,
+            Mock<ICommonSession> Session, Dictionary<ICommonSession, ServerEntityManager.SequencedMessageState> Sequences)
+            CreateMessageDispatcher(bool hasSession = true)
+        {
+            var channel = new Mock<INetChannel>();
+            channel.SetupGet(c => c.IsConnected).Returns(true);
+            var session = new Mock<ICommonSession>();
+            session.SetupGet(s => s.Channel).Returns(channel.Object);
+            var players = new Mock<IPlayerManager>();
+            ICommonSession? resolved = hasSession ? session.Object : null;
+            players.Setup(p => p.TryGetSessionByChannel(channel.Object, out resolved)).Returns(hasSession);
+            var manager = new ServerEntityManager();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(ServerEntityManager).GetField("_playerManager", flags)!.SetValue(manager, players.Object);
+            var sequences = (Dictionary<ICommonSession, ServerEntityManager.SequencedMessageState>) typeof(ServerEntityManager)
+                .GetField("_sequencedMessageStates", flags)!.GetValue(manager)!;
+            var dispatch = typeof(ServerEntityManager).GetMethod("DispatchEntityNetworkMessage", flags)!
+                .CreateDelegate<Action<MsgEntity>>(manager);
+            return (manager, dispatch, channel, session, sequences);
+        }
+
+        private sealed class SessionTestEvent : EntityEventArgs;
+        // SCM-end
+
         [Test]
         public void TestMessageSort()
         {

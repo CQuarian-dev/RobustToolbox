@@ -143,8 +143,7 @@ public abstract partial class SharedPhysicsSystem
         bool LoneIsland,
         List<Entity<PhysicsComponent, TransformComponent>> Bodies,
         List<Contact> Contacts,
-        List<(Joint Original, Joint Joint)> Joints,
-        List<(Joint Joint, float Error)> BrokenJoints)
+        List<(Joint Original, Joint Joint)> Joints) // SCM
     {
         /// <summary>
         /// MapUid for the island.
@@ -171,11 +170,14 @@ public abstract partial class SharedPhysicsSystem
         public readonly List<Contact> Contacts = Contacts;
         public readonly List<(Joint Original, Joint Joint)> Joints = Joints;
         public bool PositionSolved = false;
-        public readonly List<(Joint Joint, float Error)> BrokenJoints = BrokenJoints;
+        public List<(Joint Joint, float Error)>? BrokenJoints; // SCM
     }
 
     // Caching for island generation.
-    private readonly HashSet<Entity<PhysicsComponent, TransformComponent>> _islandSet = new(64);
+    // SCM-start
+    // Bodies are already marked when pushed. Only keep references for clearing that mark in Cleanup.
+    private readonly List<PhysicsComponent> _islandBodies = new(64);
+    // SCM-end
     private readonly Stack<Entity<PhysicsComponent, TransformComponent>> _bodyStack = new(64);
     private readonly List<Entity<PhysicsComponent, TransformComponent>> _awakeBodyList = new(256);
     private readonly List<IslandData> _islands = new(MaxIslands);
@@ -329,7 +331,7 @@ public abstract partial class SharedPhysicsSystem
     {
         // Build and simulated islands from awake bodies.
         _bodyStack.EnsureCapacity(AwakeBodies.Count);
-        _islandSet.EnsureCapacity(AwakeBodies.Count);
+        _islandBodies.EnsureCapacity(AwakeBodies.Count); // SCM
         _awakeBodyList.AddRange(AwakeBodies);
 
         var islandIndex = 0;
@@ -338,15 +340,25 @@ public abstract partial class SharedPhysicsSystem
             true,
             _islandBodyPool.Get(),
             _islandContactPool.Get(),
-            _islandJointPool.Get(),
-            // TODO: pool these lists??
-            new List<(Joint Joint, float Error)>());
+            _islandJointPool.Get()); // SCM
+
+        // SCM-start: count work in the existing passes, before the lone-body batch is added.
+        var profile = _prof.IsEnabled && _netMan.IsServer;
+        var movingGrids = 0;
+        var largestIsland = 0;
+        var solvedContacts = 0;
+        // SCM-end
 
         // Build the relevant islands / graphs for all bodies.
         foreach (var ent in _awakeBodyList)
         {
             var xform = ent.Comp2;
             var seed = ent.Comp1;
+            // SCM-start
+            if (profile && xform.GridUid == ent.Owner &&
+                (seed.LinearVelocity != Vector2.Zero || seed.AngularVelocity != 0f))
+                movingGrids++;
+            // SCM-end
 
             // I tried not running prediction for non-contacted entities but unfortunately it looked like shit
             // when contact broke so if you want to try that then GOOD LUCK.
@@ -391,7 +403,7 @@ public abstract partial class SharedPhysicsSystem
 
                 bodies.Add(bodyEnt);
 
-                _islandSet.Add(bodyEnt);
+                _islandBodies.Add(body); // SCM
 
                 // Static bodies don't propagate islands
                 if (body.BodyType == BodyType.Static) continue;
@@ -534,12 +546,18 @@ public abstract partial class SharedPhysicsSystem
             }
             else
             {
-                // TODO: pool the joint/error lists?
-                var data = new IslandData(islandIndex++, false, bodies, contacts, joints, new List<(Joint Joint, float Error)>())
+                var data = new IslandData(islandIndex++, false, bodies, contacts, joints) // SCM
                 {
                     MapUid = mapUid.Value
                 };
                 _islands.Add(data);
+                // SCM-start
+                if (profile)
+                {
+                    largestIsland = Math.Max(largestIsland, bodies.Count);
+                    solvedContacts += contacts.Count;
+                }
+                // SCM-end
                 idx = data.Index;
             }
 
@@ -556,7 +574,29 @@ public abstract partial class SharedPhysicsSystem
 
                 body.IslandIndex[idx] = i;
             }
+
+            // SCM-start: only the body was copied to the aggregate. Return its scratch lists
+            // after assigning the index, without removing that index via ReturnIsland.
+            if (idx == loneIsland.Index)
+            {
+                _islandBodyPool.Return(bodies);
+                _islandContactPool.Return(contacts);
+                _islandJointPool.Return(joints);
+            }
+            // SCM-end
         }
+
+        // SCM-start
+        _prof.WriteValue("Lone island bodies", loneIsland.Bodies.Count);
+        if (profile)
+        {
+            _prof.WriteValue("Awake bodies", _awakeBodyList.Count);
+            _prof.WriteValue("Moving grids", movingGrids);
+            _prof.WriteValue("Connected islands", _islands.Count);
+            _prof.WriteValue("Largest island", largestIsland);
+            _prof.WriteValue("Solver contacts", solvedContacts);
+        }
+        // SCM-end
 
         // If we didn't use lone island just return it.
         if (loneIsland.Bodies.Count > 0)
@@ -593,15 +633,13 @@ public abstract partial class SharedPhysicsSystem
         }
 
         _islandJointPool.Return(island.Joints);
-        island.BrokenJoints.Clear();
+        island.BrokenJoints?.Clear(); // SCM
     }
 
     protected virtual void Cleanup(float frameTime)
     {
-        foreach (var bodyEnt in _islandSet)
+        foreach (var body in _islandBodies) // SCM
         {
-            var body = bodyEnt.Comp1;
-
             if (!body.Island || body.Deleted)
             {
                 continue;
@@ -613,13 +651,18 @@ public abstract partial class SharedPhysicsSystem
             // So Box2D would update broadphase here buutttt we'll just wait until MoveEvent queue is used.
         }
 
-        _islandSet.Clear();
+        _islandBodies.Clear(); // SCM
         _bodyStack.Clear();
         _awakeBodyList.Clear();
     }
 
     private void SolveIslands(float frameTime, float dtRatio, float invDt, bool prediction)
     {
+        // SCM-start
+        if (_islands.Count == 0)
+            return;
+        // SCM-end
+
         var data = new SolverData(
             frameTime,
             dtRatio,
@@ -669,6 +712,14 @@ public abstract partial class SharedPhysicsSystem
         _solveIslandsJob.Data = data;
         _solveIslandsJob.Prediction = prediction;
 
+        // SCM-start
+        // RT 300 queues one worker per batch. Leave client prediction at one island per batch.
+        if (_netMan.IsServer)
+        {
+            var limit = IsSmallBatch(islands) ? 1 : Math.Max(1, _parallel.ParallelProcessCount);
+            _solveIslandsJob.BatchSize = 1 + (islands.Length - 1) / limit;
+        }
+        // SCM-end
         _parallel.ProcessNow(_solveIslandsJob, islands.Length);
 
         // Update data sequentially
@@ -692,7 +743,7 @@ public abstract partial class SharedPhysicsSystem
         public float[] AngularVelocities = Array.Empty<float>();
         public bool[] SleepStatus = Array.Empty<bool>();
 
-        public int BatchSize => 1;
+        public int BatchSize { get; set; } = 1; // SCM
         public int MinimumBatchParallel => 1;
 
         public void EnsureCapacity(int bodyCount)
@@ -715,6 +766,28 @@ public abstract partial class SharedPhysicsSystem
                 LinearVelocities, AngularVelocities, SleepStatus);
         }
     }
+
+    // SCM-start
+    // Scheduling workers for a few small contacts alongside the lone island can cost more than solving them.
+    private static bool IsSmallBatch(ReadOnlySpan<IslandData> islands)
+    {
+        if (islands.Length is < 2 or > 4)
+            return false;
+
+        var work = 0;
+        foreach (ref readonly var island in islands)
+        {
+            if (island.LoneIsland)
+                continue;
+
+            work += island.Bodies.Count + island.Contacts.Count;
+            if (work > 16 || island.Joints.Count != 0)
+                return false;
+        }
+
+        return true;
+    }
+    // SCM-end
 
     /// <summary>
     /// If this is the first time a body has been updated this tick update its position for lerping.
@@ -832,7 +905,7 @@ public abstract partial class SharedPhysicsSystem
                 var error = joint.Validate(data.InvDt);
 
                 if (error > 0.0f)
-                    island.BrokenJoints.Add((island.Joints[j].Original, error));
+                    (island.BrokenJoints ??= new()).Add((island.Joints[j].Original, error)); // SCM
             }
 
             SolveVelocityConstraints(in island, velocityConstraints, linearVelocities, angularVelocities);
@@ -985,6 +1058,12 @@ public abstract partial class SharedPhysicsSystem
 
     private void FinalisePositions(int start, int end, int offset, List<Entity<PhysicsComponent, TransformComponent>> bodies, Vector2[] positions, float[] angles, Vector2[] solvedPositions, float[] solvedAngles)
     {
+        // SCM-start: UpdateBodies applies transforms only after all solver batches finish.
+        EntityUid? lastParent = null;
+        var parentRot = default(Robust.Shared.Maths.Angle);
+        var parentInvMatrix = default(Matrix3x2);
+        // SCM-end
+
         for (var i = start; i < end; i++)
         {
             var ent = bodies[i];
@@ -994,12 +1073,18 @@ public abstract partial class SharedPhysicsSystem
                 continue;
 
             var xform = ent.Comp2;
-            // TODO: Root cause out why this TryComp is necessary.
-            // See https://github.com/space-wizards/RobustToolbox/pull/6135
-            if (!TryComp(xform.ParentUid, out TransformComponent? transform))
-                continue;
+            // SCM-start
+            var parent = xform.ParentUid;
+            if (lastParent != parent)
+            {
+                // A parent can be missing. See https://github.com/space-wizards/RobustToolbox/pull/6135
+                if (!TryComp(parent, out TransformComponent? transform))
+                    continue;
 
-            var (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
+                (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
+                lastParent = parent;
+            }
+            // SCM-end
             var worldRot = (float) (parentRot + xform._localRotation);
 
             var angle = angles[i];
@@ -1024,14 +1109,19 @@ public abstract partial class SharedPhysicsSystem
         Vector2[] linearVelocities,
         float[] angularVelocities)
     {
-        foreach (var (joint, error) in island.BrokenJoints)
+        // SCM-start
+        if (island.BrokenJoints is { } brokenJoints)
         {
-            var ev = new JointBreakEvent(joint, MathF.Sqrt(error));
-            RaiseLocalEvent(joint.BodyAUid, ref ev);
-            RaiseLocalEvent(joint.BodyBUid, ref ev);
-            RaiseLocalEvent(ref ev);
-            joint.Dirty();
+            foreach (var (joint, error) in brokenJoints)
+            {
+                var ev = new JointBreakEvent(joint, MathF.Sqrt(error));
+                RaiseLocalEvent(joint.BodyAUid, ref ev);
+                RaiseLocalEvent(joint.BodyBUid, ref ev);
+                RaiseLocalEvent(ref ev);
+                joint.Dirty();
+            }
         }
+        // SCM-end
 
         var offset = island.Offset;
 
@@ -1050,17 +1140,23 @@ public abstract partial class SharedPhysicsSystem
             var xform = bodyEnt.Comp2;
 
             var linVelocity = linearVelocities[offset + i];
+            // SCM-start
+            /* SCM - Track the solver's velocity changes without changing simulation order.
+               This code is licensed under AGPLv3. See AGPLv3.txt */
+            var parent = xform.ParentUid;
+            var velocityChanged = false;
+            // SCM-end
 
             if (!float.IsNaN(linVelocity.X) && !float.IsNaN(linVelocity.Y))
             {
-                SetLinearVelocity(uid, linVelocity, body: body);
+                velocityChanged = SetLinearVelocity(uid, linVelocity, body: body); // SCM
             }
 
             var angVelocity = angularVelocities[offset + i];
 
             if (!float.IsNaN(angVelocity))
             {
-                SetAngularVelocity(uid, angVelocity, body: body);
+                velocityChanged |= SetAngularVelocity(uid, angVelocity, body: body); // SCM
             }
 
             // Temporary NaN guards until PVS is fixed.
@@ -1072,6 +1168,13 @@ public abstract partial class SharedPhysicsSystem
                     xform.LocalRotation + angle,
                     xform);
             }
+
+            // SCM-start
+            // RT 300 marks velocity fields in the setters. Keep the server fallback for
+            // reparenting, sleep and forces that won't be marked by ClearForces.
+            if (velocityChanged && _netMan.IsServer && (!_autoClearForces || xform.ParentUid != parent || !body.Awake))
+                Dirty(uid, body);
+            // SCM-end
         }
     }
 

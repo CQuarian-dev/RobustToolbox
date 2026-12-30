@@ -15,6 +15,10 @@ namespace Robust.Shared.Network.Messages
     {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
 
+        // SCM-start
+        [ThreadStatic] private static MemoryStream _writeStream;
+        // SCM-end
+
         public EntityMessageType Type { get; set; }
 
         public EntityEventArgs SystemMessage { get; set; }
@@ -51,12 +55,22 @@ namespace Robust.Shared.Network.Messages
             {
                 case EntityMessageType.SystemMessage:
                 {
-                    var stream = new MemoryStream();
-
+                    // SCM-start
+                    // Nested sends must never write to the outer event's buffer.
+                    var stream = _writeStream ?? new MemoryStream();
+                    _writeStream = null;
                     serializer.Serialize(stream, SystemMessage);
 
                     buffer.WriteVariableInt32((int)stream.Length);
                     buffer.Write(stream.AsSpan());
+
+                    // Keep a small scratch buffer per thread, never a large event payload.
+                    if (stream.Capacity <= 4096)
+                    {
+                        stream.SetLength(0);
+                        _writeStream = stream;
+                    }
+                    // SCM-end
                 }
                     break;
             }

@@ -1028,10 +1028,7 @@ namespace Robust.Shared.Physics
 	        // warning: node pointer can change after allocation
 	        var nodes = _nodes;
 	        node.Parent = oldParent;
-            node.UserData = default!;
-            node.Aabb = leafAABB.Union(nodes[sibling].Aabb);
-            node.CategoryBits = nodes[leaf].CategoryBits | nodes[sibling].CategoryBits;
-            node.Height = (short)(nodes[sibling].Height + 1);
+            // SCM: AllocateNode cleared the node. Stage 3 computes its bounds, bits and height before rotation.
 
 	        if (oldParent != Proxy.Free)
 	        {
@@ -1061,7 +1058,7 @@ namespace Robust.Shared.Physics
 	        }
 
 	        // Stage 3: walk back up the tree fixing heights and AABBs
-	        var index = nodes[leaf].Parent;
+            var index = newParent; // SCM
 	        while (index != Proxy.Free)
             {
                 ref var indexNode = ref nodes[index];
@@ -2330,7 +2327,13 @@ namespace Robust.Shared.Physics
 
         public void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input)
         {
-            // NOTE: This is not Box2D's normal ray cast function, since our rays have infinite length.
+            // SCM-start
+            RayCast(ref state, callback, input, float.PositiveInfinity);
+        }
+
+        internal void RayCast<TState>(ref TState state, RayQueryCallback<TState> callback, in Ray input, float maxLength)
+        {
+            // SCM-end
 
             var stack = new GrowableStack<Proxy>(stackalloc Proxy[256]);
 
@@ -2348,7 +2351,7 @@ namespace Robust.Shared.Physics
 
                 ref var node = ref nodes[proxy];
 
-                if (!input.Intersects(node.Aabb, out var dist, out var hit))
+                if (!input.Intersects(node.Aabb, out var dist, out var hit) || dist > maxLength) // SCM
                 {
                     continue;
                 }

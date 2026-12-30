@@ -714,17 +714,29 @@ namespace Robust.Server
 
         private void Input(FrameEventArgs args)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("input", _time.CurTick); // SCM
             using var _ = TickUsage.WithLabels("Inputs").NewTimer();
-            _systemConsole.UpdateInput();
+            // SCM-start
+            using (_prof.Group("Input console"))
+                _systemConsole.UpdateInput();
 
-            _network.ProcessPackets();
-            _taskManager.ProcessPendingTasks();
+            using (_prof.Group("Input packets"))
+                _network.ProcessPackets();
 
-            _modLoader.BroadcastUpdate(ModUpdateLevel.InputPostEngine, args);
+            using (_prof.Group("Input tasks"))
+                _taskManager.ProcessPendingTasks();
+
+            if (_taskManager is TaskManager tasks)
+                _prof.WriteValue("Input callbacks", tasks.LastProcessedCount);
+
+            using (_prof.Group("Input post engine"))
+                _modLoader.BroadcastUpdate(ModUpdateLevel.InputPostEngine, args);
+            // SCM-end
         }
 
         private void Update(FrameEventArgs frameEventArgs)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("tick", _time.CurTick); // SCM
             ServerCurTick.Set(_time.CurTick.Value);
             ServerCurTime.Set(_time.CurTime.TotalSeconds);
 
@@ -736,37 +748,44 @@ namespace Robust.Server
             }
 
             using (TickUsage.WithLabels("NetworkedCVar").NewTimer())
+            using (_prof.Group("Server CVars")) // SCM
             {
                 _config.TickProcessMessages();
             }
 
             using (TickUsage.WithLabels("Timers").NewTimer())
             {
-                _consoleHost.CommandBufferExecute();
-                _timerManager.UpdateTimers(frameEventArgs);
+                using (_prof.Group("Server commands")) // SCM
+                    _consoleHost.CommandBufferExecute();
+                using (_prof.Group("Server timers")) // SCM
+                    _timerManager.UpdateTimers(frameEventArgs);
             }
 
             using (TickUsage.WithLabels("AsyncTasks").NewTimer())
             {
-                _taskManager.ProcessPendingTasks();
+                using (_prof.Group("Server tasks")) // SCM
+                    _taskManager.ProcessPendingTasks();
             }
 
             // Pass Histogram into the IEntityManager.Update so it can do more granular measuring.
             _entityManager.TickUpdate(frameEventArgs.DeltaSeconds, noPredictions: false, TickUsage);
 
             using (TickUsage.WithLabels("PostEngine").NewTimer())
+            using (_prof.Group("Server PostEngine")) // SCM
             {
                 _modLoader.BroadcastUpdate(ModUpdateLevel.PostEngine, frameEventArgs);
             }
 
             using (TickUsage.WithLabels("GameState").NewTimer())
             {
-                _stateManager.SendGameStateUpdate();
+                using (_prof.Group("Server state")) // SCM
+                    _stateManager.SendGameStateUpdate();
             }
         }
 
         private void FrameUpdate(FrameEventArgs frameEventArgs)
         {
+            using var waits = (_network as NetManager)?.EncryptionWaits?.BeginPhase("frame", _time.CurTick); // SCM
             ServerUpTime.Set(_uptimeStopwatch.Elapsed.TotalSeconds);
 
             _modLoader.BroadcastUpdate(ModUpdateLevel.FramePreEngine, frameEventArgs);

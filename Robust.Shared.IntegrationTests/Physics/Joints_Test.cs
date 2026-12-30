@@ -9,6 +9,7 @@ using Robust.Shared.Physics;
 using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics;
+using Robust.Shared.Physics.Dynamics.Joints; // SCM
 using Robust.Shared.Physics.Systems;
 using Robust.UnitTesting.Server;
 
@@ -17,6 +18,64 @@ namespace Robust.UnitTesting.Shared.Physics;
 [TestFixture, TestOf(typeof(JointSystem))]
 internal sealed class Joints_Test
 {
+    // SCM-start
+    [Test]
+    public void JointBreakIsReportedOnceForTheOriginalJoint()
+    {
+        var sim = RobustServerSimulation.NewSimulation()
+            .RegisterEntitySystems(factory => factory.LoadExtraSystemType<JointBreakTrackerSystem>())
+            .InitializeInstance();
+        var entities = sim.Resolve<IEntityManager>();
+        var physics = entities.System<SharedPhysicsSystem>();
+        var joints = entities.System<SharedJointSystem>();
+        var tracker = entities.System<JointBreakTrackerSystem>();
+        var map = sim.CreateMap().MapId;
+
+        var first = Spawn(0);
+        var weak = joints.CreateDistanceJoint(first, Spawn(1));
+        weak.Breakpoint = 0.01f;
+        var second = Spawn(4);
+        var strong = joints.CreateDistanceJoint(second, Spawn(5));
+        joints.Update(0.01f);
+
+        physics.SetLinearVelocity(first, Vector2.UnitX);
+        physics.SetLinearVelocity(second, Vector2.UnitX);
+        physics.Step(0.01f, false);
+        physics.Step(0.01f, false);
+
+        Assert.That(weak.Enabled, Is.False);
+        Assert.That(strong.Enabled, Is.True);
+        Assert.That(tracker.BreakCount, Is.EqualTo(1));
+        Assert.That(tracker.Last.Joint, Is.SameAs(weak));
+        Assert.That(tracker.Last.JointError, Is.GreaterThan(weak.Breakpoint));
+
+        EntityUid Spawn(float x)
+        {
+            var uid = entities.SpawnEntity(null, new MapCoordinates(x, 0, map));
+            var body = entities.AddComponent<PhysicsComponent>(uid);
+            physics.SetBodyType(uid, BodyType.Dynamic, body: body);
+            var fixture = new Fixture(new PhysShapeCircle(0.2f), 1, 1, true);
+            entities.System<FixtureSystem>().CreateFixture(uid, "circle", fixture, body: body);
+            return uid;
+        }
+    }
+
+    private sealed partial class JointBreakTrackerSystem : EntitySystem
+    {
+        public int BreakCount;
+        public JointBreakEvent Last;
+
+        public override void Initialize()
+        {
+            SubscribeLocalEvent<JointBreakEvent>((ref JointBreakEvent ev) =>
+            {
+                BreakCount++;
+                Last = ev;
+            });
+        }
+    }
+    // SCM-end
+
     [Test]
     public void JointsRelayTest()
     {

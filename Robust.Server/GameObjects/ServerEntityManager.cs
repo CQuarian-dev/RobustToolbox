@@ -1,4 +1,5 @@
 using System;
+using Stopwatch = System.Diagnostics.Stopwatch; // SCM
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
@@ -36,6 +37,7 @@ namespace Robust.Server.GameObjects
             "Amount of alive entities.");
 
         [Dependency] private IReplayRecordingManager _replay = default!;
+        [Dependency] private Robust.Shared.Profiling.ProfManager _networkProfiler = default!; // SCM
         [Dependency] private IServerNetManager _networkManager = default!;
         [Dependency] private IGameTiming _gameTiming = default!;
         [Dependency] private IPlayerManager _playerManager = default!;
@@ -172,10 +174,21 @@ namespace Robust.Server.GameObjects
             UpdateTickHistogram(histogram);
 
             using (_entityNetHistogram?.NewTimer())
+            using (_networkProfiler.Group("Entity network dispatch")) // SCM
             {
                 while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    DispatchEntityNetworkMessage(_queue.Take().msg);
+                    // SCM-start
+                    var message = _queue.Take().msg;
+                    var start = Stopwatch.GetTimestamp();
+                    DispatchEntityNetworkMessage(message);
+                    var elapsed = Stopwatch.GetElapsedTime(start);
+                    if (elapsed.TotalMilliseconds >= 100)
+                    {
+                        var type = message.SystemMessage?.GetType().FullName ?? message.Type.ToString();
+                        _netEntSawmill.Warning($"Slow entity message {type} on tick {_gameTiming.CurTick}: {elapsed.TotalMilliseconds:F0} ms");
+                    }
+                    // SCM-end
                 }
             }
 
@@ -253,14 +266,12 @@ namespace Robust.Server.GameObjects
 
         private void HandleInputCmds(MsgInputCmds message)
         {
-            if (!message.MsgChannel.IsConnected)
+            // SCM-start
+            if (!TryGetReadySession(message.MsgChannel, out var player))
                 return;
 
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                _sequencedMessageStates,
-                player,
-                out _);
+            ref var state = ref CollectionsMarshal.GetValueRefOrNullRef(_sequencedMessageStates, player);
+            // SCM-end
 
             // Commands repeat until acknowledged, so most are duplicates due to ping.
             var previous = message.PreviousSequence;
@@ -320,37 +331,40 @@ namespace Robust.Server.GameObjects
             }
         }
 
+        // SCM-start
+        /* SCM - Session readiness - Reject entity messages before session initialization.
+        This code is licensed under AGPLv3. See AGPLv3.txt */
+        private bool TryGetReadySession(INetChannel channel,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ICommonSession? player)
+        {
+            player = null;
+            return channel.IsConnected &&
+                   _playerManager.TryGetSessionByChannel(channel, out player) &&
+                   ReferenceEquals(player.Channel, channel) &&
+                   _sequencedMessageStates.ContainsKey(player);
+        }
+
         private bool QueueEntityNetworkMessage(MsgEntity message)
         {
-            if (message.Sequence == 0 || !message.MsgChannel.IsConnected)
+            if (!TryGetReadySession(message.MsgChannel, out var player))
+                return false;
+
+            if (message.Sequence == 0)
                 return true;
 
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                _sequencedMessageStates,
-                player,
-                out _);
-
-            // Preserve reliable stream order while still using SourceTick as the eligibility tick.
+            ref var state = ref CollectionsMarshal.GetValueRefOrNullRef(_sequencedMessageStates, player);
             return state.Queue(message);
         }
 
         private void DispatchEntityNetworkMessage(MsgEntity message)
         {
-            // Don't try to retrieve the session if the client disconnected
-            if (!message.MsgChannel.IsConnected)
-            {
+            if (!TryGetReadySession(message.MsgChannel, out var player))
                 return;
-            }
-
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
 
             if (message.Sequence != 0)
             {
-                ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                    _sequencedMessageStates,
-                    player,
-                    out _);
+                ref var state = ref CollectionsMarshal.GetValueRefOrNullRef(_sequencedMessageStates, player);
+                // SCM-end
 
                 // Stale queued messages must not overwrite newer input state.
                 if (!state.MarkProcessed(message.Sequence))

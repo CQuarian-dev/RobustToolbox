@@ -11,6 +11,46 @@ namespace Robust.UnitTesting.Shared.Toolshed;
 // Add a test here to make sure it doesn't come back.
 internal sealed partial class ToolshedParserTest
 {
+    // SCM-start
+    [Test]
+    public async Task CommandDepthIsBoundedAndRestored()
+    {
+        await Server.WaitAssertion(() =>
+        {
+            ParserContext NearLimit(string input, bool completions = false)
+            {
+                var context = new ParserContext(input, Toolshed) { GenerateCompletions = completions };
+                for (var i = 1; i < ParserContext.MaxNestingDepth; i++)
+                    Assert.That(context.TryEnterNested(), Is.True);
+                return context;
+            }
+
+            static void AssertOneLevelLeft(ParserContext context)
+            {
+                Assert.That(context.TryEnterNested(), Is.True);
+                Assert.That(context.TryEnterNested(), Is.False);
+                for (var i = 0; i < ParserContext.MaxNestingDepth; i++)
+                    context.ExitNested();
+            }
+
+            var parser = NearLimit("i 1 + { i 2 }");
+            Assert.That(CommandRun.TryParse(parser, null, null, out _), Is.False);
+            Assert.That(parser.Error, Is.TypeOf<ParseNestingTooDeepError>());
+            AssertOneLevelLeft(parser);
+
+            var completion = NearLimit("i 1 + { i 2 }", completions: true);
+            Assert.That(CommandRun.TryParse(completion, null, null, out _), Is.False);
+            Assert.That(completion.Completions, Is.Null);
+            AssertOneLevelLeft(completion);
+
+            var flat = NearLimit("i 1 + 2");
+            Assert.That(CommandRun.TryParse(flat, null, null, out _), Is.True);
+            AssertOneLevelLeft(flat);
+            AssertResult("i 1 + { i 2 }", 3);
+        });
+    }
+    // SCM-end
+
     // Memorializing the fact I never fixed this shit in BQL reee
     [Test, TestOf(typeof(Quantity))]
     public async Task Bug_QuantityPercentage_BeforeTime()

@@ -77,7 +77,7 @@ namespace Robust.Server.GameStates
 
         private void CleanupDirty()
         {
-            using var _ = Histogram.WithLabels("Clean Dirty").NewTimer();
+            using var _ = (_cleanDirtyHistogram ??= Histogram.WithLabels("Clean Dirty")).NewTimer(); // SCM
             if (!CullingEnabled)
             {
                 _seenAllEnts.Clear();

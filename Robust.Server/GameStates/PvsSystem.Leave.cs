@@ -1,13 +1,13 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Prometheus;
 using Robust.Shared.Enums;
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
 using Robust.Shared.Threading;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
@@ -15,7 +15,7 @@ namespace Robust.Server.GameStates;
 // Partial class for handling entities leaving a player's pvs range.
 internal sealed partial class PvsSystem
 {
-    private WaitHandle? _leaveTask;
+    private IParallelCompletion? _leaveTask; // SCM
 
     private void ProcessLeavePvs()
     {
@@ -26,11 +26,11 @@ internal sealed partial class PvsSystem
 
         if (_async)
         {
-            _leaveTask = _parallelMgr.Process(_leaveJob, _leaveJob.Count);
+            _leaveTask = StartPvsJob(_leaveWork, _leaveJob, _leaveJob.Count); // SCM
             return;
         }
 
-        using var _ = Histogram.WithLabels("Process Leave").NewTimer();
+        using var _ = (_leaveHistogram ??= Histogram.WithLabels("Process Leave")).NewTimer(); // SCM
         _parallelMgr.ProcessNow(_leaveJob, _leaveJob.Count);
     }
 
@@ -53,6 +53,20 @@ internal sealed partial class PvsSystem
             ref var data = ref session.DataMemory.GetRef(intPtr.Index);
             if (data.LastSeen == toTick)
                 continue;
+
+            // A range-limited grid or map must never sit detached on a client, which can't re-attach a grid's
+            // children. Delete it there instead; it is sent as new if a viewer comes back. The deletion first rides
+            // in the next tick's state, so that is the eviction tick. What the client holds under it goes too, on the
+            // main thread (EvictRootDescendants): this job runs while the next tick simulates.
+            if (_rangeLimitedRoots.Contains(intPtr))
+            {
+                var evictTick = new GameTick(toTick.Value + 1);
+                var root = IndexToNetEntity(intPtr);
+                session.Evicted.Add((root, evictTick));
+                session.EvictedRoots.Add(root);
+                data = new PvsData { Evicted = evictTick };
+                continue;
+            }
 
             ref var meta = ref _metadataMemory.GetRef(intPtr.Index);
             if (meta.IsChunkEntity)
@@ -82,10 +96,12 @@ internal sealed partial class PvsSystem
         session.LeftViewChunkEntities.Clear();
     }
 
-    private record struct PvsLeaveJob(PvsSystem _pvs) : IParallelRobustJob
+    // SCM-start
+    private sealed class PvsLeaveJob(PvsSystem pvs) : IParallelRobustJob
     {
+        private readonly PvsSystem _pvs = pvs;
         public int BatchSize => 2;
-        private PvsSystem _pvs = _pvs;
+        // SCM-end
         public int Count => _pvs._sessions.Length;
 
 

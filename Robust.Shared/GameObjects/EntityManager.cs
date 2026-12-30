@@ -1079,6 +1079,7 @@ namespace Robust.Shared.GameObjects
 #pragma warning disable CS0618 // Type or member is obsolete
             StartComponents(entity);
 #pragma warning restore CS0618 // Type or member is obsolete
+            TrimNetComponents(entity); // SCM
         }
 
         public void RunMapInit(EntityUid entity, MetaDataComponent meta)
@@ -1090,7 +1091,16 @@ namespace Robust.Shared.GameObjects
             SetLifeStage(meta, EntityLifeStage.MapInitialized);
 
             EventBusInternal.RaiseLocalEvent(entity, MapInitEventInstance);
+            TrimNetComponents(entity); // SCM
         }
+
+        // SCM-start
+        private void TrimNetComponents(EntityUid uid)
+        {
+            if (MetaQuery.TryGetComponent(uid, out var meta) && meta.EntityLifeStage < EntityLifeStage.Terminating)
+                meta.NetComponents.TrimExcess();
+        }
+        // SCM-end
 
         /// <inheritdoc />
         [return: NotNullIfNotNull("uid")]

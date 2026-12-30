@@ -23,8 +23,12 @@ namespace Robust.Shared.Physics.Systems
     {
 #if DEBUG
         [Dependency] private SharedDebugRayDrawingSystem _sharedDebugRaySystem = default!;
-        [Dependency] private INetManager _netMan = default!;
 #endif
+        // SCM-start
+        /* SCM - Server physics profiling and velocity deltas also need the network role in Release.
+           This code is licensed under AGPLv3. See AGPLv3.txt */
+        [Dependency] private INetManager _netMan = default!;
+        // SCM-end
 
         /// <summary>
         /// Checks to see if the specified collision rectangle collides with any of the physBodies under management.
@@ -338,7 +342,7 @@ namespace Robust.Shared.Physics.Systems
 #endif
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // SCM
 
                     broadphase.Comp.DynamicTree.QueryRay(
                         (in FixtureProxy proxy, in Vector2 point, float distFromOrigin) =>
@@ -374,7 +378,7 @@ namespace Robust.Shared.Physics.Systems
 #endif
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // SCM
                 });
 
 #if DEBUG
@@ -456,7 +460,7 @@ namespace Robust.Shared.Physics.Systems
 
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // SCM
 
                     broadphase.Comp.DynamicTree.QueryRay(
                         (in FixtureProxy proxy, in Vector2 point, float distFromOrigin) =>
@@ -481,7 +485,7 @@ namespace Robust.Shared.Physics.Systems
 
                             return true;
                         },
-                        gridRay);
+                        gridRay, maxLength); // SCM
                 });
 
             // This hid rays that didn't penetrate something. Don't hide those because that causes rays to disappear that shouldn't.
