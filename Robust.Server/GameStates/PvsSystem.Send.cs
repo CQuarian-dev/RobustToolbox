@@ -91,7 +91,11 @@ internal sealed partial class PvsSystem
         public void Execute(int index)
         {
             var data = _pvs._sessions[index];
-            var resource = _pvs._threadResourcesPool.Get();
+            // SCM-start
+            // A live compression change can replace the pool while this send is in flight.
+            var pool = _pvs._threadResourcesPool;
+            var resource = pool.Get();
+            // SCM-end
 
             try
             {
@@ -106,7 +110,7 @@ internal sealed partial class PvsSystem
             }
             finally
             {
-                _pvs._threadResourcesPool.Return(resource);
+                pool.Return(resource); // SCM
             }
         }
     }

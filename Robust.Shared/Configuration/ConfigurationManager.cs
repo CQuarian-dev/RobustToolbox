@@ -159,7 +159,11 @@ namespace Robust.Shared.Configuration
                     }
                 }
 
-                changedInvokes.Add(SetupInvokeValueChanged(cfgVar, convertedValue, oldValue));
+                // SCM-start
+                // Reload the file value without applying it over a host or temporary override.
+                if (cfgVar.OverrideValueParsed == null)
+                    changedInvokes.Add(SetupInvokeValueChanged(cfgVar, convertedValue, oldValue));
+                // SCM-end
                 cfgVar.Value = convertedValue;
             }
             else
@@ -635,10 +639,15 @@ namespace Robust.Shared.Configuration
                 //TODO: Make flags work, required non-derpy net system.
                 if (_configVars.TryGetValue(name, out var cVar) && cVar.Registered)
                 {
-                    if (!Equals(cVar.OverrideValueParsed ?? cVar.Value, value))
+                    // SCM-start
+                    // A host write also commits a matching temporary value without re-running callbacks.
+                    if (cVar.SavedOverride != null || !Equals(cVar.OverrideValueParsed ?? cVar.Value, value))
                     {
                         var oldValue = GetConfigVarValue(cVar);
-                        invoke = SetupInvokeValueChanged(cVar, value, oldValue, intendedTick);
+                        if (cVar.SavedOverride == null || !Equals(oldValue, value))
+                            invoke = SetupInvokeValueChanged(cVar, value, oldValue, intendedTick);
+                        cVar.SavedOverride = null;
+                        // SCM-end
 
                         // Setting an overriden var just turns off the override, basically.
                         cVar.OverrideValue = null;
@@ -742,6 +751,7 @@ namespace Robust.Shared.Configuration
                         var newValue = ParseOverrideValue(value, cfgVar.Type!);
                         var oldValue = GetConfigVarValue(cfgVar);
                         invokes.Add(SetupInvokeValueChanged(cfgVar, newValue, oldValue));
+                        cfgVar.SavedOverride = null; // SCM - a new host override supersedes the running test.
                         cfgVar.OverrideValueParsed = newValue;
                     }
                     else
@@ -759,6 +769,41 @@ namespace Robust.Shared.Configuration
                 InvokeValueChanged(invoke);
             }
         }
+
+        // SCM-start
+        // Keep both the config file value and the original CLI/environment override intact.
+        protected void SetTemporaryOverride(CVarDef def, object? value)
+        {
+            ValueChangedInvoke invoke;
+            using (Lock.WriteGuard())
+            {
+                var cvar = _configVars[def.Name];
+                var previous = GetConfigVarValue(cvar);
+                if (value == null)
+                {
+                    if (cvar.SavedOverride is not { } saved)
+                        return;
+                    (cvar.OverrideValue, cvar.OverrideValueParsed) = saved;
+                    cvar.SavedOverride = null;
+                }
+                else
+                {
+                    if (Equals(value, previous))
+                        return;
+                    cvar.SavedOverride ??= (cvar.OverrideValue, cvar.OverrideValueParsed);
+                    cvar.OverrideValue = value.ToString();
+                    cvar.OverrideValueParsed = value;
+                }
+
+                var current = GetConfigVarValue(cvar);
+                if (Equals(previous, current))
+                    return;
+                invoke = SetupInvokeValueChanged(cvar, current, previous);
+            }
+
+            InvokeValueChanged(invoke);
+        }
+        // SCM-end
 
         private static object ParseOverrideValue(string value, Type? type)
         {
@@ -1037,6 +1082,7 @@ namespace Robust.Shared.Configuration
             // So we can't actually parse them until then.
             // So we keep the raw string around.
             public string? OverrideValue { get; set; }
+            public (string? Raw, object? Parsed)? SavedOverride; // SCM
 
             public object? OverrideValueParsed
             {

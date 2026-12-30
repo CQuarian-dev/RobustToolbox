@@ -6,6 +6,7 @@ using Robust.Shared.Utility;
 using System.Collections.Generic;
 using Robust.Shared.IoC;
 using Robust.Shared.Replays;
+using Robust.Shared; // SCM
 
 namespace Robust.Server.Configuration;
 
@@ -54,6 +55,28 @@ internal sealed partial class ServerNetConfigurationManager : NetConfigurationMa
 
         return (T)(cVar.DefaultValue!);
     }
+
+    // SCM-start
+    private static readonly CVarDef[] PerformanceCVars =
+    [
+        CVars.ThreadParallelCount, CVars.ThreadPhysicsParallelCount, CVars.ThreadPvsParallelCount,
+        CVars.NetPvsAsync, CVars.NetPvsCompressLevel,
+    ];
+
+    public void SetPerformanceOverride<T>(CVarDef<T> cvar, T value) where T : struct
+    {
+        if (System.Array.IndexOf(PerformanceCVars, cvar) < 0)
+            throw new System.ArgumentException("Not a server performance setting.", nameof(cvar));
+
+        SetTemporaryOverride(cvar, value);
+    }
+
+    public void ResetPerformanceOverrides()
+    {
+        foreach (var cvar in PerformanceCVars)
+            SetTemporaryOverride(cvar, null);
+    }
+    // SCM-end
 
     /// <inheritdoc />
     public override void SetCVar(string name, object value, bool force)

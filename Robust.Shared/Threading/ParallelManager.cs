@@ -14,6 +14,11 @@ public interface IParallelManager
 
     int ParallelProcessCount { get; }
 
+    // SCM-start
+    int PhysicsParallelCount => ParallelProcessCount;
+    int PvsParallelCount => ParallelProcessCount;
+    // SCM-end
+
     /// <summary>
     /// Add the delegate to <see cref="ParallelCountChanged"/> and immediately invoke it.
     /// </summary>
@@ -96,6 +101,13 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
     public event Action? ParallelCountChanged;
     public int ParallelProcessCount { get; private set; }
 
+    // SCM-start
+    private int _physicsCount;
+    private int _pvsCount;
+    public int PhysicsParallelCount => _physicsCount > 0 ? _physicsCount : ParallelProcessCount;
+    public int PvsParallelCount => _pvsCount > 0 ? _pvsCount : ParallelProcessCount;
+    // SCM-end
+
     public static readonly ManualResetEventSlim DummyResetEvent = new(true);
 
     private ISawmill _sawmill = default!;
@@ -120,6 +132,13 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
     {
         _sawmill = _logs.GetSawmill("parallel");
         _cfg.OnValueChanged(CVars.ThreadParallelCount, UpdateCVar, true);
+        // SCM-start
+        // Only the server registers these overrides. Each loop samples its own limit at entry.
+        if (_cfg.IsCVarRegistered(CVars.ThreadPhysicsParallelCount.Name))
+            _cfg.OnValueChanged(CVars.ThreadPhysicsParallelCount, v => _physicsCount = Math.Min(v, Environment.ProcessorCount), true);
+        if (_cfg.IsCVarRegistered(CVars.ThreadPvsParallelCount.Name))
+            _cfg.OnValueChanged(CVars.ThreadPvsParallelCount, v => _pvsCount = Math.Min(v, Environment.ProcessorCount), true);
+        // SCM-end
     }
 
     public void AddAndInvokeParallelCountChanged(Action changed)

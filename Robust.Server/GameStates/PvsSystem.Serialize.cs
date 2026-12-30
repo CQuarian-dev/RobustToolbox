@@ -54,7 +54,7 @@ internal sealed partial class PvsSystem
         _shareableStates = _cacheFixtures ? _pvsOverride.ShareableStates : null;
         try
         {
-            var parallelism = _parallelMgr.ParallelProcessCount;
+            var parallelism = _parallelMgr.PvsParallelCount;
             if (UseCooperativeJobs)
             {
                 // The caller participates in serialization. Only the remaining slots need helpers.

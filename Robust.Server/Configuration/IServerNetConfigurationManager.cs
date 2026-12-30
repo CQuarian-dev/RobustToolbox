@@ -16,4 +16,12 @@ public interface IServerNetConfigurationManager : INetConfigurationManager
     /// </summary>
     /// <param name="client">Client's NetChannel to sync replicated CVars with.</param>
     void SyncConnectingClient(INetChannel client);
+
+    // SCM-start
+    /// <summary>Temporarily override a server performance setting without changing the saved config.</summary>
+    void SetPerformanceOverride<T>(CVarDef<T> cvar, T value) where T : struct;
+
+    /// <summary>Restore the settings still controlled by the current performance test.</summary>
+    void ResetPerformanceOverrides();
+    // SCM-end
 }

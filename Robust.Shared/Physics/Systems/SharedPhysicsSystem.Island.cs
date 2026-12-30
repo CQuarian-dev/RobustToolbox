@@ -716,7 +716,7 @@ public abstract partial class SharedPhysicsSystem
         // RT 300 queues one worker per batch. Leave client prediction at one island per batch.
         if (_netMan.IsServer)
         {
-            var limit = IsSmallBatch(islands) ? 1 : Math.Max(1, _parallel.ParallelProcessCount);
+            var limit = IsSmallBatch(islands) ? 1 : Math.Max(1, _parallel.PhysicsParallelCount);
             _solveIslandsJob.BatchSize = 1 + (islands.Length - 1) / limit;
         }
         // SCM-end

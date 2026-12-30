@@ -1957,6 +1957,16 @@ namespace Robust.Shared
         public static readonly CVarDef<int> ThreadParallelCount =
             CVarDef.Create("thread.parallel_count", 0);
 
+        // SCM-start
+        public static readonly CVarDef<int> ThreadPhysicsParallelCount = CVarDef.Create(
+            "thread.physics_parallel_count", 0, CVar.SERVERONLY,
+            "Server physics island solver parallelism. Zero inherits thread.parallel_count.");
+
+        public static readonly CVarDef<int> ThreadPvsParallelCount = CVarDef.Create(
+            "thread.pvs_parallel_count", 0, CVar.SERVERONLY,
+            "Server PVS serialization parallelism. Zero inherits thread.parallel_count.");
+        // SCM-end
+
         /*
          * PROF
          */

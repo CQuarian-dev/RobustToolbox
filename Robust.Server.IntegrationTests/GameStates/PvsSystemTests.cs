@@ -134,12 +134,17 @@ public sealed class PvsSystemTests : RobustIntegrationTest
         var state = client.ResolveDependency<IClientGameStateManager>();
         var timing = client.ResolveDependency<Robust.Client.Timing.IClientGameTiming>();
         await RunTicksSync(server, client, 10);
+        Assert.That(client.CfgMan.IsCVarRegistered(CVars.ThreadPhysicsParallelCount.Name), Is.False);
+        Assert.That(client.CfgMan.IsCVarRegistered(CVars.ThreadPvsParallelCount.Name), Is.False);
+        var compression = server.CfgMan.GetCVar(CVars.NetPvsCompressLevel);
         var em = server.EntMan;
         NetEntity target = default;
         PhysicsComponent body = default!;
         await server.WaitPost(() =>
         {
             server.CfgMan.SetCVar(CVars.NetPVS, true);
+            // The initially synchronous case switches to cooperative jobs during recovery.
+            server.CfgMan.SetCVar(PvsCVars.CooperativeJobs, !asyncSend);
             server.CfgMan.SetCVar(CVars.NetPvsAsync, asyncSend);
             var map = server.System<SharedMapSystem>().CreateMap();
             var player = em.SpawnAttachedTo(null, new EntityCoordinates(map, Vector2.Zero));
@@ -163,6 +168,20 @@ public sealed class PvsSystemTests : RobustIntegrationTest
         var history = new Dictionary<GameTick, (Vector2 Linear, float Angular)>();
         for (var i = 0; i < 36; i++)
         {
+            if (i is 8 or 16 or 26)
+            {
+                await server.WaitPost(() =>
+                {
+                    server.CfgMan.SetCVar(CVars.ThreadPhysicsParallelCount, i == 8 ? 1 : 0);
+                    server.CfgMan.SetCVar(CVars.ThreadPvsParallelCount, i == 16 ? 1 : 0);
+                    // Switch on a live session, resync in the new mode, then restore both settings.
+                    if (i is 8 or 26)
+                    {
+                        server.CfgMan.SetCVar(CVars.NetPvsAsync, i == 8 ? !asyncSend : asyncSend);
+                        server.CfgMan.SetCVar(CVars.NetPvsCompressLevel, i == 8 ? (compression == 1 ? 3 : 1) : compression);
+                    }
+                });
+            }
             if (i == 16)
                 await client.WaitPost(() => state.RequestFullState());
             var tick = server.Timing.CurTick;
